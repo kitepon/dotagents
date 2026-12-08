@@ -246,7 +246,7 @@ else
 fi
 EOF
 for command_name in npm uv gpt-connector aiterm-mcp codex-sidecar-mcp \
-  peertable-client aishell-mcp; do
+  aishell-mcp; do
   cat >"$STUB_BIN/$command_name" <<'EOF'
 #!/usr/bin/env bash
 exit 0
@@ -340,10 +340,10 @@ latest_report="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFile
   "$HOME_DIR/.local/state/dotagents/factory-reporter-v9/latest-report.json")"
 [ "$latest_report" = fixture-report-2 ] || fail '2回目のfresh reportが作られていない'
 
-DOTAGENTS_SETUP_TEST_BROKEN_PRODUCT=peertable \
+DOTAGENTS_SETUP_TEST_BROKEN_PRODUCT=unai \
   "$FIXTURE_ROOT/bin/setup-macos-factory.sh" >/dev/null \
   || fail '製品の診断結果をMac setup自身の失敗へ変換した'
-node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(r.products.peertable.presence_status!=="missing")process.exit(1)' \
+node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(r.products.unai.presence_status!=="missing")process.exit(1)' \
   "$HOME_DIR/.local/state/dotagents/factory-reporter-v9/latest-report.json" \
   || fail '製品の診断結果を記録から隠した'
 

@@ -44,7 +44,6 @@ dotagentsセッションからコア製品repoへ直接手を届かせるのは�
       "<HOME>/Developer/aiterm-mcp",
       "<HOME>/Developer/aishell",
       "<HOME>/Developer/ServerManager",
-      "<HOME>/Developer/peertable",
       "<HOME>/Developer/unai"
     ]
   }

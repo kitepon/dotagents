@@ -191,7 +191,7 @@ Codex全対応の工程状態はLattice storeが正本で、旧4 host・5入口�
   git config --global init.defaultBranch main   # 新規リポが master で生まれるのを防ぐ（2026-07-04 実被弾）
   printf '.DS_Store\n' > ~/.gitignore_global && git config --global core.excludesfile ~/.gitignore_global  # macOS ノイズを全リポで抑止
   ```
-- **host境界**: main-serverとrabbitは同じnative Linux基盤でも役割が異なる独立hostである。main-serverは`server` profileでServerManager／BugHubとpeertable serverを所有し、rabbitは`linux` profileのworkstation／peertable clientである。credential、config、scheduler、receiptを共有しない。FOXのWSL2席は2026-08-30に退役し、`wsl`は旧wire/outboxの読取互換だけに残す。
+- **host境界**: main-serverとrabbitは同じnative Linux基盤でも役割が異なる独立hostである。main-serverは`server` profileでServerManager／BugHubを所有し、rabbitは`linux` profileのworkstationである。credential、config、scheduler、receiptを共有しない。FOXのWSL2席は2026-08-30に退役し、`wsl`は旧wire/outboxの読取互換だけに残す。
 - **共通ランタイム**: node>=24＋corepack・python3（`node --version`がv24+、`python3 -c "print(1)"`が成功すること。Windows nativeは正規入口がNode 24、Python、uvなどの不足をwingetから導入する。Windowsのストア偽エイリアスは存在チェックを通り、黙ってexit 0を返すため実行判定する〔罠DB `windows-python3-store-exit-0`〕）。
 - **Docker（POSIX hostのみ）**: 現行のmacOS／native Linux一撃入口は`docker info`までを前提にする。Windows native一撃展開にはDockerを含めず、Docker DesktopやWSL backendを導入・起動・検証しない。Dockerが必要な個別deployはその製品・serverのランブックだけが要求する。
 - **CLI（必須）**: 管理製品の列挙と区分は[工場の現行状態](docs/factory-current-state.md)、host別requiredは[host matrix](docs/factory-host-product-matrix.md)を使う。macOS 15+ Apple SiliconではAIShell、main-serverではServerManagerの公開readiness/revisionだけを検証する。他hostのServerManagerは`not_applicable`、AIShellは非macOSで`unsupported`である。基盤toolchainのClaude Code・Codex CLIは別管理。MarkItDownの正規更新面は`uv tool`、unaiは公式installerで更新する。
@@ -278,7 +278,7 @@ Cursor親の配布面（`~/.cursor/rules/factory.mdc` / `runbooks` / `skills` / 
 | Windows native | PowerShell 7（`pwsh.exe`）で `& .\bin\setup-windows-native-factory.ps1`。5.1しかない初回は同じscriptをWindows PowerShellから実行すれば、`winget`で公式`Microsoft.PowerShell` MSIをmachine scopeへ導入してPowerShell 7へ再起動する。`winget`も無い場合は公式GitHub releaseの`win-x64.msi`導入commandを明示して停止する（Store/MSIX App Execution Aliasはowner-only工場stateを読めないため不受理）。Git/Node 24/gh/Python/uv/make/ShellCheck/ripgrep/OpenSSHも不足時は正規packageを導入する。さらにmain-server専用鍵（ファイルの組か1Password SSH agent）・固定host key・SSH config・alias／直IPの非対話再接続を一括検証する。`.sh`実行に使う`C:\Program Files\Git\bin\bash.exe`／`sh.exe`はGit for Windowsのnative executableでありWSLではない。WSL2・Docker・Hyper-V・Virtual Machine Platformは不要 | Task Scheduler、毎日02:00。ユーザー権限。5.1／`cmd.exe`／WSLで工場処理を続行するfallbackなし |
 
 macOSではAIShell（Apple Silicon／macOS 15+）も配備する。main-serverとrabbitは同じLinux共通本体を使うが、
-profile、ServerManager所有、peertable役割、credential、scheduler、delivery receiptを共有しない。Windows native入口は`wsl.exe`を呼ばず、
+profile、ServerManager所有、credential、scheduler、delivery receiptを共有しない。Windows native入口は`wsl.exe`を呼ばず、
 WSL distroの有無や状態を成功条件にしない。
 
 Windows nativeのmain-server SSH受入は、`ssh -o BatchMode=yes main-server`を3回と`ssh -o BatchMode=yes kite@192.168.1.2`を1回成功させること。通常の`ssh kite@192.168.1.2`で旧`id_ed25519`のpassphraseを聞かれる状態は不合格である。setupはmain-serverへ公開鍵を登録しない。設定ファイルを読まずに専用鍵だけを明示した接続で受け付けを確かめ、受け付けられない時は公開鍵の指紋を出して止まる。登録・交換はSSH整備の担当へ依頼し、登録の後にsetupを再実行する。到達不能とhost keyの不一致は、鍵の未登録と区別して原因を出す。
@@ -349,7 +349,7 @@ Latticeの登録と製品hookは`lattice setup --host all --json`へ委譲する
 
 ## 自動アップデート（常設・全端末必須）
 
-`~/.local/bin/agents-update` はdeployment contractが返すOS/arch別の完全なnpm package集合を `@latest` へ更新する（Darwin arm64はAIShell、全対応hostはpeertable）。MarkItDownは`uv tool`、unaiは公開mainの公式installerだけで更新する。Jev製品も[公式導入経路](shared/runbooks/jev-computer-use.md#一撃展開と更新)で最新版へ更新し、GUI操作は起動しない。公式入口が返した失敗は製品名付きで記録し、公開結果のreportも継続する。製品の導入結果を追加診断で再判定しない。更新処理とreporterの成否は別々に記録し、どちらか一方でも失敗ならjobを非0終了する。詳細は [factory reporterランブック](docs/factory-reporter-runbook.md#agents-updateと更新報告) を参照。
+`~/.local/bin/agents-update` はdeployment contractが返すOS/arch別の完全なnpm package集合を `@latest` へ更新する（Darwin arm64はAIShell）。MarkItDownは`uv tool`、unaiは公開mainの公式installerだけで更新する。Jev製品も[公式導入経路](shared/runbooks/jev-computer-use.md#一撃展開と更新)で最新版へ更新し、GUI操作は起動しない。公式入口が返した失敗は製品名付きで記録し、公開結果のreportも継続する。製品の導入結果を追加診断で再判定しない。更新処理とreporterの成否は別々に記録し、どちらか一方でも失敗ならjobを非0終了する。詳細は [factory reporterランブック](docs/factory-reporter-runbook.md#agents-updateと更新報告) を参照。
 
 更新が失敗で終わった時は、失敗した手順の名前をdotagentsが自分の名前でBugHubへ報告する。送信は端末で有効にした時だけで、製品が返したエラーの中身は載せない（[運用](docs/factory-reporter-runbook.md#定期更新の失敗の報告)）。
 

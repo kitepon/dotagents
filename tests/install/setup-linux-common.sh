@@ -239,7 +239,7 @@ else
   exit 0
 fi
 EOF
-for command_name in npm uv gpt-connector gpt-connector-mcp lattice-mcp aiterm-mcp codex-sidecar codex-sidecar-mcp peertable-client; do
+for command_name in npm uv gpt-connector gpt-connector-mcp lattice-mcp aiterm-mcp codex-sidecar codex-sidecar-mcp; do
   cat >"$STUB_BIN/$command_name" <<'EOF'
 #!/usr/bin/env bash
 exit 0

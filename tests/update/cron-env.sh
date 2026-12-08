@@ -138,7 +138,7 @@ if [ "${THROUGHLINE_SELF_UPDATE_OPAQUE:-0}" -eq 1 ]; then echo 'product-owned-ou
 echo '{"schema":"throughline.self_update.v1","status":"already_current"}'
 EOF
 # 製品入口は公開commandとしてstub化し、工場の呼出し回数と順序を確認する。
-for setup_command in aiterm-setup caveat gpt-connector codex-sidecar lattice peertable aishell-setup; do
+for setup_command in aiterm-setup caveat gpt-connector codex-sidecar lattice aishell-setup; do
   cat > "$TEST_HOME/npm-global/bin/$setup_command" <<'EOF'
 #!/bin/sh
 printf '%s:setup:%s:%s\n' "${RUN_ID:-default}" "${0##*/}" "$*" >> "$HOME/update-events.log"
@@ -248,13 +248,13 @@ if env -i DOTAGENTS_SOURCE_UPDATED=1 HOME="$TEST_HOME" PATH="$TEST_HOME/base-bin
 fi
 
 # 既定のfixtureはClaude Code・Codexが最新で、この2つはnpmへ渡らない。
-expected_npm_packages=7
+expected_npm_packages=6
 if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ]; then
-  expected_npm_packages=8
+  expected_npm_packages=7
 fi
 node --input-type=module - <<'EOF' || fail 'OS/arch別npm package集合がdeployment contractと一致しない'
 import { npmPackagesForHost } from './lib/factory/deployment-contract.mjs';
-const base = ['@anthropic-ai/claude-code','@openai/codex','@anthropic-ai/sdk','aiterm-mcp','caveat-cli','claude-spotter','@quolu/lattice','peertable','pnpm','throughline'];
+const base = ['@anthropic-ai/claude-code','@openai/codex','@anthropic-ai/sdk','aiterm-mcp','caveat-cli','claude-spotter','@quolu/lattice','pnpm','throughline'];
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 if (!same(npmPackagesForHost({ os: 'Linux', arch: 'x64' }), base)
  || !same(npmPackagesForHost({ os: 'Windows_NT', arch: 'x64' }), base)
@@ -319,7 +319,7 @@ if grep -q '^retired-stuck:install -g @openai/codex@latest$' "$TEST_HOME/npm-cal
 fi
 grep -Fxq 'FAILED: @openai/codex の退避フォルダを片付けられない（入替を見送る）' "$TEST_HOME/retired-stuck.out" \
   || fail '入替を見送った理由をlogへ残していない'
-grep -q '^retired-stuck:install -g peertable@latest$' "$TEST_HOME/npm-calls.log" \
+grep -q '^retired-stuck:install -g pnpm@latest$' "$TEST_HOME/npm-calls.log" \
   || fail '入替を見送った後に独立したpackageの更新を継続しなかった'
 node -e 'const x=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).products["codex-cli"];if(x.operation_status!=="failed"||x.reason_code!=="install_failed"||x.before_version!=="0.144.2"||x.after_version!=="0.144.2")process.exit(1)' \
   "$TEST_HOME/.local/state/agents-update/toolchain-ledger.json" || fail '入替を見送った回を、版を変えずに失敗として台帳へ保存しない'
@@ -875,7 +875,7 @@ grep -Fq 'normal:install -g caveat-cli@latest' "$TEST_HOME/npm-calls.log" \
   || fail 'root不在のCaveat npm導入を省いた'
 grep -Fq 'normal:setup:caveat:init --sync --yes' "$TEST_HOME/update-events.log" \
   || fail 'root不在のCaveat initを省いた'
-grep -Fq 'caveat-managed:install -g peertable@latest' "$TEST_HOME/npm-calls.log" \
+grep -Fq 'caveat-managed:install -g pnpm@latest' "$TEST_HOME/npm-calls.log" \
   || fail '他製品のnpm更新を省いた'
 grep -Fq 'caveat-managed:setup:lattice:setup --host all --json' "$TEST_HOME/update-events.log" \
   || fail '他製品の公開setupを省いた'

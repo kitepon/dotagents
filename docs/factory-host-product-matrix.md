@@ -15,7 +15,7 @@
 
 ## 製品導入
 
-製品集合と区分は[生成された現行状態](factory-current-state.md)が正である。製品のpresenceとconnector面を分け、hostの構造要因で成立しない面だけを`unsupported`にする。WSL2は退役hostであり、履歴・旧outbox読取互換だけに残して現役hostへ割り当てない。main-serverとrabbitは同じnative Linux基盤を共有するが、`server`と`linux` profile、ServerManager所有、peertable server/client、credential、scheduler、receiptを分離する。Windows nativeはPowerShell 7とGit for Windowsで閉じ、`wsl.exe`、WSL distro、Docker Desktop、Hyper-V、Virtual Machine Platformを導入・起動・検証しない。
+製品集合と区分は[生成された現行状態](factory-current-state.md)が正である。製品のpresenceとconnector面を分け、hostの構造要因で成立しない面だけを`unsupported`にする。WSL2は退役hostであり、履歴・旧outbox読取互換だけに残して現役hostへ割り当てない。main-serverとrabbitは同じnative Linux基盤を共有するが、`server`と`linux` profile、ServerManager所有、credential、scheduler、receiptを分離する。Windows nativeはPowerShell 7とGit for Windowsで閉じ、`wsl.exe`、WSL distro、Docker Desktop、Hyper-V、Virtual Machine Platformを導入・起動・検証しない。
 
 | product | Mac | main-server | rabbit native Linux | FOX Windows native | 欠落severity |
 |---|---|---|---|---|---|
@@ -27,7 +27,7 @@
 | Lattice | required | required | required | required | high |
 | AIShell | required（対応Mac） | unsupported | unsupported | unsupported | high（対応Macのみ） |
 | ServerManager | not_applicable | required | not_applicable | not_applicable | high（main-serverのみ） |
-| peertable | required（client） | required（server） | required（client） | required（client） | high |
+| peertable | unsupported（2026-12-02廃止。wire v9では`retired_from_factory`の対象外として報告） | 同左 | 同左 | 同左 | - |
 | unai | required | required | required | required | high |
 | jev-ultrafast | required | required | required | required | high（導入のみ。GUI操作は利用時確認） |
 | agent-desktop | required | unsupported | unsupported | unsupported | high（Macのみ） |
@@ -49,10 +49,10 @@
 | Lattice | MCP required | MCP required | MCP required | MCP required |
 | AIShell | MCP required（対応Mac） | MCP required（対応Mac） | MCP required（対応Mac） | MCP required（対応Mac） |
 | ServerManager | not_applicable | not_applicable | not_applicable | not_applicable |
-| peertable | team編成時だけMCP `room` required | 同左 | 親MCPはnot_applicable | 親MCPはnot_applicable |
+| peertable | 廃止（導入・登録しない） | 同左 | 同左 | 同左 |
 | unai | skill required | skill required | skill required | skill required |
 
-独立CodegraphとObserverは現役製品またはconnectorとして扱わない。Latticeが公開する`codegraph_*`互換名はLatticeのABIであり、独立製品の登録を意味しない。Spotterは明示対象projectだけ、peertableはteam編成中のprojectだけをrequired対象にする。
+独立CodegraphとObserverは現役製品またはconnectorとして扱わない。Latticeが公開する`codegraph_*`互換名はLatticeのABIであり、独立製品の登録を意味しない。Spotterは明示対象projectだけをrequired対象にする。
 
 ## 診断と更新
 
