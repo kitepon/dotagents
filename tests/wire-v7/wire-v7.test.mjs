@@ -10,7 +10,7 @@ import test from 'node:test';
 
 import { validateReportV6, validateReportV7 } from '../../lib/factory/contract.mjs';
 import { V6_PRODUCT_IDS } from '../../lib/factory/v6.mjs';
-import { peertableProduct, projectPeertableFactory, V7_PRODUCT_IDS } from '../../lib/factory/v7.mjs';
+import { retiredPeertableProduct, V7_PRODUCT_IDS } from '../../lib/factory/v7.mjs';
 
 const EXPECTED = [...V6_PRODUCT_IDS, 'peertable'];
 
@@ -84,139 +84,13 @@ test('peertable safe_contextは空allowlistのため拒否する', () => {
   assert.throws(() => validateReportV7(report), /safe_context/);
 });
 
-// 決定45（peertable repo docs/plan.md）の実測shape。2026-08-10、peertable 0.3.5で
-// `PEERTABLE_URL= peertable-client diagnostics --json`を実行して得たJSONそのもの。
-function readyFixture() {
-  return {
-    schema: 'peertable.native_factory_diagnostics.v1',
-    product: { name: 'peertable', version: '0.3.5' },
-    checks: {
-      version_consistency: 'pass',
-      bin_integrity: 'pass',
-      node_runtime: 'pass',
-      skill_bundle: 'pass',
-      room_reachability: 'not_applicable',
-    },
-    overall: 'ready',
-  };
-}
-
-test('projectPeertableFactoryはready fixtureをcompatible/pass checksへ投影する', () => {
-  const projected = projectPeertableFactory(readyFixture(), true, '2026-08-10T00:00:00.000Z');
-  assert.equal(projected.installed_version, '0.3.5');
-  assert.equal(projected.compatibility_status, 'compatible');
-  assert.equal(projected.checks.length, 5);
-  assert.ok(projected.checks.every((item) => item.status === 'pass' || item.check_id === 'room_reachability'));
-  const room = projected.checks.find((item) => item.check_id === 'room_reachability');
-  assert.equal(room.status, 'skipped');
-  assert.equal(room.reason_code, 'room_reachability_not_applicable');
-});
-
-test('projectPeertableFactoryはnot_ready fixtureを固定fingerprintのfailへ投影する', () => {
-  const fixture = readyFixture();
-  fixture.checks.version_consistency = 'fail';
-  fixture.overall = 'not_ready';
-  const now = '2026-08-10T00:00:00.000Z';
-  const projected = projectPeertableFactory(fixture, false, now);
-  assert.equal(projected.compatibility_status, 'incompatible');
-  const failed = projected.checks.find((item) => item.check_id === 'version_consistency');
-  assert.equal(failed.status, 'fail');
-  assert.equal(failed.severity, 'high');
-  assert.match(failed.fingerprint, /^[0-9a-f]{64}$/u);
-  assert.equal(failed.first_seen, now);
-  assert.equal(failed.last_seen, now);
-  // 同じcheck_id・reason_codeなら再走しても同じfingerprintになる（固定fingerprint）。
-  const again = projectPeertableFactory(fixture, false, now);
-  assert.equal(again.checks.find((item) => item.check_id === 'version_consistency').fingerprint, failed.fingerprint);
-});
-
-test('projectPeertableFactoryはoverallとexit codeの不一致をfail closedで拒否する', () => {
-  assert.throws(() => projectPeertableFactory(readyFixture(), false, '2026-08-10T00:00:00.000Z'), /peertable_exit_mismatch/);
-});
-
-test('projectPeertableFactoryは追加fieldを許し、記録するcheckの未知状態は拒否する', () => {
-  assert.equal(projectPeertableFactory({ ...readyFixture(), extra: 1 }, true).compatibility_status, 'compatible');
-  const badStatus = readyFixture();
-  badStatus.checks.version_consistency = 'ok';
-  assert.throws(() => projectPeertableFactory(badStatus, true), /peertable_diagnostics_schema/);
-});
-
-test('Peertableのcheck集合を固定せず総合判定も再集約しない', () => {
-  const value = readyFixture();
-  value.checks.future_check = 'fail';
-  delete value.checks.bin_integrity;
-  const projected = projectPeertableFactory(value, true, '2026-08-10T00:00:00.000Z');
-  assert.equal(projected.compatibility_status, 'compatible');
-  assert.equal(projected.checks.find((item) => item.check_id === 'future_check').status, 'fail');
-});
-
-async function sandbox(t) {
-  const root = await mkdtemp(join(tmpdir(), 'wire-v7-peertable-'));
-  const bin = join(root, 'bin');
-  await mkdir(bin);
-  t.after(() => rm(root, { recursive: true, force: true }));
-  return {
-    root,
-    bin,
-    async script(name, body) {
-      const path = join(bin, name);
-      await writeFile(path, `#!/bin/sh\n${body}`);
-      await chmod(path, 0o755);
-      if (process.platform === 'win32') {
-        const packageDir = join(bin, 'node_modules', 'factory-test-fixtures');
-        await mkdir(packageDir, { recursive: true });
-        await writeFile(join(packageDir, `${name}.mjs`), `
-import { spawnSync } from 'node:child_process';
-import { join, resolve } from 'node:path';
-const result = spawnSync(join(process.env.ProgramFiles, 'Git', 'bin', 'sh.exe'), [resolve(import.meta.dirname, '..', '..', '${name}'), ...process.argv.slice(2)], { env: process.env, stdio: 'inherit' });
-process.exit(result.status ?? 1);
-`);
-        await writeFile(`${path}.cmd`, `@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\nIF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n) ELSE (\r\n  SET "_prog=node"\r\n  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\factory-test-fixtures\\${name}.mjs" %*\r\n`);
-      }
-    },
-  };
-}
-
-test('peertableProductはCLIをdiagnostics --jsonで呼び、PEERTABLE_URLを常に空へ倒す', async (t) => {
-  const box = await sandbox(t);
-  await box.script('peertable-client', `
-if [ "$1" = "diagnostics" ] && [ "$2" = "--json" ]; then
-  if [ -n "$PEERTABLE_URL" ]; then
-    echo '{"schema":"peertable.native_factory_diagnostics.v1","product":{"name":"peertable","version":"0.3.5"},"checks":{"version_consistency":"pass","bin_integrity":"pass","node_runtime":"pass","skill_bundle":"pass","room_reachability":"pass"},"overall":"ready"}'
-  else
-    echo '${JSON.stringify(readyFixture())}'
-  fi
-else
-  exit 2
-fi`);
-  const previous = process.env.PATH;
-  const previousUrl = process.env.PEERTABLE_URL;
-  process.env.PATH = `${box.bin}${delimiter}${previous}`;
-  process.env.PEERTABLE_URL = 'http://192.168.1.2:18860';
-  t.after(() => { process.env.PATH = previous; process.env.PEERTABLE_URL = previousUrl; });
-
-  const result = await peertableProduct({ cwd: box.root, now: '2026-08-10T00:00:00.000Z' });
-  assert.equal(result.presence_status, 'installed');
-  assert.equal(result.compatibility_status, 'compatible');
-  assert.equal(result.installed_version, '0.3.5');
-  const room = result.checks.find((item) => item.check_id === 'room_reachability');
-  assert.equal(room.status, 'skipped', 'PEERTABLE_URLが親環境にあってもadapterは空へ倒す');
-});
-
-test('peertableProductはCLI不在をmissing、schema不正をunverifiedへ落とす', async (t) => {
-  const box = await sandbox(t);
-  const previous = process.env.PATH;
-  process.env.PATH = box.bin;
-  t.after(() => { process.env.PATH = previous; });
-
-  const missing = await peertableProduct({ cwd: box.root, now: '2026-08-10T00:00:00.000Z' });
-  assert.equal(missing.presence_status, 'missing');
-  assert.equal(missing.compatibility_status, 'unverified');
-
-  await box.script('peertable-client', "echo 'not json'");
-  const invalid = await peertableProduct({ cwd: box.root, now: '2026-08-10T00:00:00.000Z' });
-  assert.equal(invalid.presence_status, 'unverified');
-  assert.equal(invalid.checks[0].reason_code, 'native_schema_invalid');
+test('retiredPeertableProductは対象外としてv7 validatorを通る', async () => {
+  const stub = retiredPeertableProduct();
+  assert.deepEqual([stub.presence_status, stub.compatibility_status], ['not_applicable', 'unsupported']);
+  assert.deepEqual(stub.checks, [{ check_id: 'factory_management', status: 'skipped', reason_code: 'retired_from_factory' }]);
+  const report = reportV7();
+  report.products.peertable = stub;
+  assert.doesNotThrow(() => validateReportV7(report));
 });
 
 function readyReportV7() {

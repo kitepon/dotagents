@@ -31,7 +31,7 @@
 
 ## v6-v9とregistered Caveatの接続
 
-v6はv5の固定集合を版替えして保持。v7 `peertableProduct/projectPeertableFactory`は`PEERTABLE_URL`を空にして公開CLIのoverall/checkを投影し、LAN room接続を健全性へ結合しない。v8 `unaiProduct/projectUnaiFactory`は公開overall/checkとskill_projectionsを写す。両者は追加failureの時刻を元report.observed_atへ束縛する。未知fieldを製品内部まで検査せず、overallをcheckから再集約しない。
+v6はv5の固定集合を版替えして保持。v7 `retiredPeertableProduct`はpeertable（2026-12-02廃止）を公開CLIを呼ばず`not_applicable/unsupported`＋`factory_management: retired_from_factory`として固定集合へ残す（v7/v8/v9共通。v9は対応するackも除く）。v8 `unaiProduct/projectUnaiFactory`は公開overall/checkとskill_projectionsを写す。unaiは追加failureの時刻を元report.observed_atへ束縛する。未知fieldを製品内部まで検査せず、overallをcheckから再集約しない。
 
 v9 `jevProduct`は対応OSで公開version、Jevのoffline metadata、checkout revision/browser-harness版を読む。GUI/runtimeはon_demand_onlyで起動しない。sidecarは最終結果でretired/not_applicableへ上書きされるが、先行v5の診断呼出しまで省略する意味ではない。通常scanは全世代合成を通して空ACKを返す。
 
@@ -41,9 +41,9 @@ v9 CLIの明示managed-entry時は`caveat-entry.mjs:createCaveatDiagnosticPort`�
 
 ## 全接点と検証の境界
 
-公開exportはscan/lattice/aishell/ServerManager投影、v5の製品parser/GPT投影/scan/finalize、v7/v8 projector、v9 Jev、Caveat parser/部品表/表示、toolchain parse/compare。v5はscan.mjsの既adapterをimportし、v6→v7→v8→v9へ合成され、各scan CLI/runnerへ返る。旧v2/v4の個別投影は別実装で、同じ関数名や定数のliteral参照だけで同一契約としない。
+公開exportはscan/lattice/aishell/ServerManager投影、v5の製品parser/GPT投影/scan/finalize、v8 projector、v9 Jev、Caveat parser/部品表/表示、toolchain parse/compare。v5はscan.mjsの既adapterをimportし、v6→v7→v8→v9へ合成され、各scan CLI/runnerへ返る。旧v2/v4の個別投影は別実装で、同じ関数名や定数のliteral参照だけで同一契約としない。
 
-参照候補を当席のphase8-diagnostic-contacts.txt/phase8-projection-contacts.txtへ固定した。動的runCommand、Caveat port、entry選択、外部callerは機械索引だけでは網羅を証明できない。設定面はHOME settings/TOML/hooks、npm PATH/APPDATA、台帳path、PEERTABLE_URL、AISHELL_TOOL_PROFILE。新しい設定や権限は足さない。
+参照候補を当席のphase8-diagnostic-contacts.txt/phase8-projection-contacts.txtへ固定した。動的runCommand、Caveat port、entry選択、外部callerは機械索引だけでは網羅を証明できない。設定面はHOME settings/TOML/hooks、npm PATH/APPDATA、台帳path、AISHELL_TOOL_PROFILE。新しい設定や権限は足さない。
 
 既fixtureは`tests/factory-scan`のaishell/lattice/servermanager adapter、caveat-diagnostics/components/sync-message/reporting-specificity、v5-aiterm-cursor、command-timeout、更新系toolchain fixture、およびwire-v7/v8/v9を対応先に持つ。今回aishell/servermanager/caveat-diagnosticsの本文を確認し、残るfixtureは接点索引と既調査に留まる。全意味確認・実行済みとはしない。コード変更のない調査なので既122試験や他host試験は反復していない。
 

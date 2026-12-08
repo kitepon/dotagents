@@ -31,7 +31,7 @@ test('現行v8はCursorとGrokを必須にしたCaveat公開診断を読み、ov
   for (const command of [
     'throughline', 'spotter', 'codex-sidecar', 'gpt-connector', 'lattice',
     'markitdown', 'claude', 'codex', 'npm', 'grok', 'aishell-mcp',
-    'aiterm-mcp', 'peertable', 'peertable-client', 'unai',
+    'aiterm-mcp', 'unai',
   ]) await writeCommandFixture(bin, command, 'exit 1');
   const previous = process.env.PATH;
   process.env.PATH = `${bin}${delimiter}${previous}`;
