@@ -247,18 +247,15 @@ if env -i DOTAGENTS_SOURCE_UPDATED=1 HOME="$TEST_HOME" PATH="$TEST_HOME/base-bin
   fail 'Jev導入の失敗が更新失敗にならない'
 fi
 
-# 既定のfixtureはClaude Code・Codexが最新で、この2つはnpmへ渡らない。
+# The fixture skips current Claude Code and Codex versions and a managed Caveat install.
 expected_npm_packages=6
-if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ]; then
-  expected_npm_packages=7
-fi
 node --input-type=module - <<'EOF' || fail 'OS/arch別npm package集合がdeployment contractと一致しない'
 import { npmPackagesForHost } from './lib/factory/deployment-contract.mjs';
 const base = ['@anthropic-ai/claude-code','@openai/codex','@anthropic-ai/sdk','aiterm-mcp','caveat-cli','claude-spotter','@quolu/lattice','pnpm','throughline'];
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 if (!same(npmPackagesForHost({ os: 'Linux', arch: 'x64' }), base)
  || !same(npmPackagesForHost({ os: 'Windows_NT', arch: 'x64' }), base)
- || !same(npmPackagesForHost({ os: 'Darwin', arch: 'x64' }), [...base])
+ || !same(npmPackagesForHost({ os: 'Darwin', arch: 'x64' }), base)
  || !same(npmPackagesForHost({ os: 'Darwin', arch: 'arm64' }), base)) process.exit(1);
 EOF
 [ "$(grep -c '^normal:' "$TEST_HOME/npm-calls.log")" -eq "$expected_npm_packages" ] \
