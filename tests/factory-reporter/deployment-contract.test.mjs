@@ -14,10 +14,10 @@ import {
 } from '../../lib/factory/deployment-contract.mjs';
 import { V9_PRODUCT_IDS } from '../../lib/factory/v9.mjs';
 
-test('deployment contractは管理11製品とv9 wire 17 IDを固定する', () => {
+test('deployment contractは管理10製品とv9 wire 17 IDを固定する', () => {
   assert.deepEqual(MANAGED_PRODUCT_IDS, [
     'caveat', 'throughline', 'spotter', 'lattice', 'markitdown', 
-    'aiterm-mcp', 'aishell', 'servermanager', 'unai', 'jev-ultrafast', 'agent-desktop',
+    'aiterm-mcp', 'servermanager', 'unai', 'jev-ultrafast', 'agent-desktop',
   ]);
   assert.deepEqual(CORE_PRODUCT_IDS, MANAGED_PRODUCT_IDS.filter((id) => !THIRD_PARTY_PRODUCT_IDS.includes(id)));
   assert.deepEqual(THIRD_PARTY_PRODUCT_IDS, ['markitdown', 'jev-ultrafast', 'agent-desktop']);
@@ -26,7 +26,7 @@ test('deployment contractは管理11製品とv9 wire 17 IDを固定する', () =
   assert.equal(CURRENT_WIRE_ENDPOINT, '/api/factory/v9/reports');
   assert.equal(ROLLBACK_WIRE_MAJOR, 8);
   assert.deepEqual(CURRENT_WIRE_PRODUCT_IDS, V9_PRODUCT_IDS);
-  assert.deepEqual(hostProjection({ profile: 'mac', os: 'darwin', arch: 'arm64', macosMajor: 15 }).required, ['caveat', 'throughline', 'spotter', 'lattice', 'markitdown', 'aiterm-mcp', 'aishell', 'unai', 'jev-ultrafast', 'agent-desktop']);
+  assert.deepEqual(hostProjection({ profile: 'mac', os: 'darwin', arch: 'arm64', macosMajor: 15 }).required, ['caveat', 'throughline', 'spotter', 'lattice', 'markitdown', 'aiterm-mcp', 'unai', 'jev-ultrafast', 'agent-desktop']);
   assert.deepEqual(hostProjection({ profile: 'server', os: 'linux', arch: 'arm64' }).required, ['caveat', 'throughline', 'spotter', 'lattice', 'markitdown', 'aiterm-mcp', 'servermanager', 'unai', 'jev-ultrafast']);
   assert.deepEqual(hostProjection({ profile: 'linux', os: 'linux', arch: 'x64' }).required, ['caveat', 'throughline', 'spotter', 'lattice', 'markitdown', 'aiterm-mcp', 'unai', 'jev-ultrafast']);
 });
@@ -36,12 +36,12 @@ test('host projectionはprofile/OS/arch/macOS majorの未知値と不整合をfa
   assert.throws(() => hostProjection({ profile: 'mac', os: 'darwin', arch: 'mips64', macosMajor: 15 }), /arch/u);
   assert.throws(() => hostProjection({ profile: 'mac', os: 'darwin', arch: 'arm64' }), /macOS major/u);
   assert.throws(() => hostProjection({ profile: 'mac', os: 'darwin', arch: 'arm64', macosMajor: 14.5 }), /macOS major/u);
-  assert.deepEqual(hostProjection({ profile: 'mac', os: 'darwin', arch: 'arm64', macosMajor: 14 }).expected.aishell, 'unsupported');
+  assert.deepEqual(hostProjection({ profile: 'mac', os: 'darwin', arch: 'arm64', macosMajor: 14 }).expected.aishell, undefined);
 });
 
 test('host別required集合はmatrix全行と完全一致する', () => {
   const required = (facts) => hostProjection(facts).required;
-  assert.deepEqual(required({ profile: 'mac', os: 'darwin', arch: 'arm64', macosMajor: 15 }), ['caveat','throughline','spotter','lattice','markitdown','aiterm-mcp','aishell','unai', 'jev-ultrafast', 'agent-desktop']);
+  assert.deepEqual(required({ profile: 'mac', os: 'darwin', arch: 'arm64', macosMajor: 15 }), ['caveat','throughline','spotter','lattice','markitdown','aiterm-mcp','unai', 'jev-ultrafast', 'agent-desktop']);
   assert.deepEqual(required({ profile: 'mac', os: 'darwin', arch: 'arm64', macosMajor: 14 }), ['caveat','throughline','spotter','lattice','markitdown','aiterm-mcp','unai', 'jev-ultrafast', 'agent-desktop']);
   assert.deepEqual(required({ profile: 'server', os: 'linux', arch: 'arm64' }), ['caveat','throughline','spotter','lattice','markitdown','aiterm-mcp','servermanager','unai', 'jev-ultrafast']);
   assert.deepEqual(required({ profile: 'linux', os: 'linux', arch: 'x64' }), ['caveat','throughline','spotter','lattice','markitdown','aiterm-mcp','unai', 'jev-ultrafast']);
@@ -49,12 +49,12 @@ test('host別required集合はmatrix全行と完全一致する', () => {
   assert.deepEqual(required({ profile: 'windows-native', os: 'win32', arch: 'x64' }), ['caveat','throughline','spotter','lattice','markitdown','aiterm-mcp','unai', 'jev-ultrafast']);
 });
 
-test('post-update gateは対応hostのAIShell・unai欠落を拒否し、非対応を要求しない', () => {
+test('post-update gateは対応hostのunai欠落を拒否し、非対応を要求しない', () => {
   const mac = hostProjection({ profile: 'mac', os: 'darwin', arch: 'arm64', macosMajor: 15 });
   const products = Object.fromEntries([...mac.required, 'claude-code', 'codex-cli'].map((id) => [id, { presence_status: 'installed', compatibility_status: 'compatible', checks: [] }]));
   const report = { products };
   assert.deepEqual(postUpdateFailures(report, { profile: 'mac', os: 'darwin', arch: 'arm64', macosMajor: 15 }), []);
-  for (const id of ['aishell', 'unai']) {
+  for (const id of ['unai']) {
     const broken = structuredClone(report); delete broken.products[id];
     assert.deepEqual(postUpdateFailures(broken, { profile: 'mac', os: 'darwin', arch: 'arm64', macosMajor: 15 }), [`${id}:presence`]);
     for (const status of ['fail', 'unverified']) { const invalid = structuredClone(report); invalid.products[id].checks = [{ check_id: 'diagnostic', status, reason_code: 'diagnostic_failed' }]; assert.deepEqual(postUpdateFailures(invalid, { profile: 'mac', os: 'darwin', arch: 'arm64', macosMajor: 15 }), [`${id}:diagnostic`]); }

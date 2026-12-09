@@ -25,7 +25,6 @@
 | MarkItDown | required | required | required | required | high |
 | aiterm-mcp | required | required | required | required | high |
 | Lattice | required | required | required | required | high |
-| AIShell | required（対応Mac） | unsupported | unsupported | unsupported | high（対応Macのみ） |
 | ServerManager | not_applicable | required | not_applicable | not_applicable | high（main-serverのみ） |
 | peertable | unsupported（2026-12-02廃止。wire v9では`retired_from_factory`の対象外として報告） | 同左 | 同左 | 同左 | - |
 | unai | required | required | required | required | high |
@@ -47,7 +46,6 @@
 | MarkItDown | CLI required | CLI required | not_applicable | not_applicable |
 | aiterm-mcp | MCP required | MCP required | MCP required | MCP required |
 | Lattice | MCP required | MCP required | MCP required | MCP required |
-| AIShell | MCP required（対応Mac） | MCP required（対応Mac） | MCP required（対応Mac） | MCP required（対応Mac） |
 | ServerManager | not_applicable | not_applicable | not_applicable | not_applicable |
 | peertable | 廃止（導入・登録しない） | 同左 | 同左 | 同左 |
 | unai | skill required | skill required | skill required | skill required |

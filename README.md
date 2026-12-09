@@ -138,7 +138,7 @@ Codex skill は同一端末・同一入口で **official / legacy の一方だ�
 | bin | `factory-external-event.mjs` | 旧経路の道具。Pi5等の外部監視結果をmain-serverの所有者限定stateへ記録し、工場のreportが運んでいた。2026-10-03からServerManagerが自分でBugHubへ上げるため、現行wireのscanは読まない |
 | bin | `apply-codex-config.sh` / `apply-claude-config.sh` | Codex routing / hook と、Claudeの正本化・callout・advisory・Lattice Gantt・Git破壊操作・責務境界hookを dry-run / backup / 冪等適用する（`--apply` は端末承認後） |
 | 工場接続 | Caveat（dotagents 外） | 工場は `caveat mcp-server` と `caveat factory-diagnostics --json` の公開面だけを呼ぶ。導入・罠DB・同期・公開は [Caveat README](https://github.com/kitepon/Caveat#readme) が正 |
-| 自作コア製品 | [工場の現行状態](docs/factory-current-state.md)に列挙（いずれもdotagents 外） | 罠知識、セッション継続、未使用ツール監査、工程graphとコード構造理解、ChatGPT接続、PTYと外部モデル枠、隔離Codex実行、macOS native開発面、中央運用管理、対等マルチエージェント円卓、日本語文章の校正規範を担う。AIShellはmacOS arm64専用。Observerは2026-08-16に工場コアから撤去。各製品の編入版は[製品契約台帳](docs/factory-product-contracts.md)が持つ |
+| 自作コア製品 | [工場の現行状態](docs/factory-current-state.md)に列挙（いずれもdotagents 外） | 罠知識、セッション継続、未使用ツール監査、工程graphとコード構造理解、ChatGPT接続、PTYと外部モデル枠、隔離Codex実行、中央運用管理、対等マルチエージェント円卓、日本語文章の校正規範を担う。Observerは2026-08-16に工場コアから撤去。各製品の編入版は[製品契約台帳](docs/factory-product-contracts.md)が持つ |
 | 第三者管理製品 | [工場の現行状態](docs/factory-current-state.md)に列挙 | 上流の公式導入・更新と公開CLIの呼出し、公開結果の記録・報告だけを管理する。製品本体・操作・OS対応は上流が所有する |
 | 基盤toolchain | Claude Code CLI／Codex CLI／Grok Build | コア製品とは別区分。Oracleはv1互換・rollback専用。Mac自前 Desktop と main-server 自前 AFK は overlay で、正典は [docs/factory-grok-build-community-overlay.md](docs/factory-grok-build-community-overlay.md) |
 | 中央管理コア | ServerManager（dotagents 外） | 自作コア一覧に含まれる中央運用管理製品。内部のBugHubをversion・bug・compatibility結果の統括に使い、BugHubを独立製品へ分離しない |
@@ -194,7 +194,7 @@ Codex全対応の工程状態はLattice storeが正本で、旧4 host・5入口�
 - **host境界**: main-serverとrabbitは同じnative Linux基盤でも役割が異なる独立hostである。main-serverは`server` profileでServerManager／BugHubを所有し、rabbitは`linux` profileのworkstationである。credential、config、scheduler、receiptを共有しない。FOXのWSL2席は2026-08-30に退役し、`wsl`は旧wire/outboxの読取互換だけに残す。
 - **共通ランタイム**: node>=24＋corepack・python3（`node --version`がv24+、`python3 -c "print(1)"`が成功すること。Windows nativeは正規入口がNode 24、Python、uvなどの不足をwingetから導入する。Windowsのストア偽エイリアスは存在チェックを通り、黙ってexit 0を返すため実行判定する〔罠DB `windows-python3-store-exit-0`〕）。
 - **Docker（POSIX hostのみ）**: 現行のmacOS／native Linux一撃入口は`docker info`までを前提にする。Windows native一撃展開にはDockerを含めず、Docker DesktopやWSL backendを導入・起動・検証しない。Dockerが必要な個別deployはその製品・serverのランブックだけが要求する。
-- **CLI（必須）**: 管理製品の列挙と区分は[工場の現行状態](docs/factory-current-state.md)、host別requiredは[host matrix](docs/factory-host-product-matrix.md)を使う。macOS 15+ Apple SiliconではAIShell、main-serverではServerManagerの公開readiness/revisionだけを検証する。他hostのServerManagerは`not_applicable`、AIShellは非macOSで`unsupported`である。基盤toolchainのClaude Code・Codex CLIは別管理。MarkItDownの正規更新面は`uv tool`、unaiは公式installerで更新する。
+- **CLI（必須）**: 管理製品の列挙と区分は[工場の現行状態](docs/factory-current-state.md)、host別requiredは[host matrix](docs/factory-host-product-matrix.md)を使う。main-serverではServerManagerの公開readiness/revisionだけを検証する。他hostのServerManagerは`not_applicable`。基盤toolchainのClaude Code・Codex CLIは別管理。MarkItDownの正規更新面は`uv tool`、unaiは公式installerで更新する。
 - Observerは工場コアから撤去済み。
 - **Jev（TypeSafe）**: 全hostの一撃展開・定期更新が通る`agents-update`で、[公式TypeSafe skill](https://github.com/typesafe-ai/skills)を`npx --yes skills add typesafe-ai/skills --skill typesafe-ai --global --agent codex claude-code cursor grok --yes`により4hostへ導入・更新する。工場キーはmain-serverの`~/.config/dotagents/credentials/typesafe/api.env`を配布元とし、端末にない時は既存のSSH認証で同じ相対パスへ取得する（接続先は`MAIN_SERVER_SSH_TARGET`、既定`kite@192.168.1.2`）。POSIXはdirectory 0700／file 0600、Windowsは所有者限定ACLで保存する。明示した`TYPESAFE_API_KEY`は優先する。1Passwordは任意の配置で、envかenvファイルの値を`op://`参照にした時だけ`op read`で読む（無人実行の共通Service Account tokenが保存されていればopの子へだけ渡す。[1Password手順](shared/runbooks/1password.md)）。平文の値とSSH取得は1Passwordなしでも従来どおり使える。公式一覧の導入結果と公開APIの分類が通った時だけ成功とし、転送・導入・APIの失敗は更新失敗にする。キー値をGit・引数・ログへ載せない。通常利用もこのenvファイルをNodeの`--env-file`等の標準機能で読み、値が`op://`参照なら`op run --env-file`で読む。GUI操作には[上流Jev実行系](shared/runbooks/jev-computer-use.md)を使う。公式TypeSafe skillは工場コア製品へは追加しない。
 - 独立CodegraphはPATHに存在してはならない。
@@ -206,10 +206,8 @@ Codex全対応の工程状態はLattice storeが正本で、旧4 host・5入口�
   claude mcp add --scope user aiterm -- aiterm-mcp
   claude mcp add --scope user caveat -- caveat mcp-server
   claude mcp add --scope user lattice -- lattice-mcp
-  claude mcp add --scope user aishell --env AISHELL_CAPABILITY_SET=expanded-v1 -- aishell-mcp
   codex mcp add aiterm -- aiterm-mcp
   codex mcp add lattice -- lattice-mcp
-  codex mcp add aishell --env AISHELL_CAPABILITY_SET=expanded-v1 -- aishell-mcp
   ```
   製品MCPの登録は各製品の公開setupが所有する。Grokの`compat.claude.mcps`は切らない。`apply-grok-config`は互換設定と工場hook、`apply-cursor-config`は工場hookだけを適用する。Cursorの`cli-config.json`は触らない
 - **人間用の窓（任意だが標準）**: Obsidian（`brew install --cask obsidian`。無料・md 直読み。vault 設定 `.obsidian/` は端末ローカル＝gitignore 済み）
@@ -277,7 +275,7 @@ Cursor親の配布面（`~/.cursor/rules/factory.mdc` / `runbooks` / `skills` / 
 | rabbit native Linux | `./bin/setup-linux-workstation-factory.sh` | Ubuntu公式前提package、OpenSSH Server、`kite` passwordless sudo、main-serverからの専用鍵SSH、Node.js 24、uv、GitHub認証、main-server SSH／reporter credential、全工場製品を一括導入。cron、毎日02:00。`linux` profile専用 |
 | Windows native | PowerShell 7（`pwsh.exe`）で `& .\bin\setup-windows-native-factory.ps1`。5.1しかない初回は同じscriptをWindows PowerShellから実行すれば、`winget`で公式`Microsoft.PowerShell` MSIをmachine scopeへ導入してPowerShell 7へ再起動する。`winget`も無い場合は公式GitHub releaseの`win-x64.msi`導入commandを明示して停止する（Store/MSIX App Execution Aliasはowner-only工場stateを読めないため不受理）。Git/Node 24/gh/Python/uv/make/ShellCheck/ripgrep/OpenSSHも不足時は正規packageを導入する。さらにmain-server専用鍵（ファイルの組か1Password SSH agent）・固定host key・SSH config・alias／直IPの非対話再接続を一括検証する。`.sh`実行に使う`C:\Program Files\Git\bin\bash.exe`／`sh.exe`はGit for Windowsのnative executableでありWSLではない。WSL2・Docker・Hyper-V・Virtual Machine Platformは不要 | Task Scheduler、毎日02:00。ユーザー権限。5.1／`cmd.exe`／WSLで工場処理を続行するfallbackなし |
 
-macOSではAIShell（Apple Silicon／macOS 15+）も配備する。main-serverとrabbitは同じLinux共通本体を使うが、
+main-serverとrabbitは同じLinux共通本体を使うが、
 profile、ServerManager所有、credential、scheduler、delivery receiptを共有しない。Windows native入口は`wsl.exe`を呼ばず、
 WSL distroの有無や状態を成功条件にしない。
 
@@ -349,7 +347,7 @@ Latticeの登録と製品hookは`lattice setup --host all --json`へ委譲する
 
 ## 自動アップデート（常設・全端末必須）
 
-`~/.local/bin/agents-update` はdeployment contractが返すOS/arch別の完全なnpm package集合を `@latest` へ更新する（Darwin arm64はAIShell）。MarkItDownは`uv tool`、unaiは公開mainの公式installerだけで更新する。Jev製品も[公式導入経路](shared/runbooks/jev-computer-use.md#一撃展開と更新)で最新版へ更新し、GUI操作は起動しない。公式入口が返した失敗は製品名付きで記録し、公開結果のreportも継続する。製品の導入結果を追加診断で再判定しない。更新処理とreporterの成否は別々に記録し、どちらか一方でも失敗ならjobを非0終了する。詳細は [factory reporterランブック](docs/factory-reporter-runbook.md#agents-updateと更新報告) を参照。
+`~/.local/bin/agents-update` はdeployment contractが返すOS/arch別の完全なnpm package集合を `@latest` へ更新する。MarkItDownは`uv tool`、unaiは公開mainの公式installerだけで更新する。Jev製品も[公式導入経路](shared/runbooks/jev-computer-use.md#一撃展開と更新)で最新版へ更新し、GUI操作は起動しない。公式入口が返した失敗は製品名付きで記録し、公開結果のreportも継続する。製品の導入結果を追加診断で再判定しない。更新処理とreporterの成否は別々に記録し、どちらか一方でも失敗ならjobを非0終了する。詳細は [factory reporterランブック](docs/factory-reporter-runbook.md#agents-updateと更新報告) を参照。
 
 更新が失敗で終わった時は、失敗した手順の名前をdotagentsが自分の名前でBugHubへ報告する。送信は端末で有効にした時だけで、製品が返したエラーの中身は載せない（[運用](docs/factory-reporter-runbook.md#定期更新の失敗の報告)）。
 

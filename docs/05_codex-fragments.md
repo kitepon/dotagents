@@ -153,8 +153,8 @@ MCP は親に応じて入口を分ける。Codex親はnative枠だけを工場�
 
 | 親 | core | 任意 / 認証依存 | 禁止 / 非採用 |
 |---|---|---|---|
-| Claude Code | `aiterm`、`caveat`、`lattice`、`aishell`（Apple Silicon / macOS 15+） | OpenAI Docs等の認証依存追加面 | 非対応hostのAIShell登録 |
-| Codex | native subagents、`aiterm`（Codex / Grok / Composer）、`caveat`、`lattice`、`aishell`（Apple Silicon / macOS 15+） | OpenAI Docs等の認証依存追加面 | 非対応hostのAIShell登録 |
+| Claude Code | `aiterm`、`caveat`、`lattice` | OpenAI Docs等の認証依存追加面 | 廃止済みの製品の登録 |
+| Codex | native subagents、`aiterm`（Codex / Grok / Composer）、`caveat`、`lattice` | OpenAI Docs等の認証依存追加面 | 廃止済みの製品の登録 |
 
 利用可能性はinstalled（CLI存在）→registered（親へconnector登録）→verified（read-only疎通）→execution-verified（実タスク完遂と回収）で区別する。外部writerに使うのはexecution-verifiedだけ。timeoutは状態不明として同じtask IDのsession/jobを回収し、稼働中の重複起動をしない。
 
@@ -171,9 +171,8 @@ codex mcp get caveat --json
 codex mcp add caveat -- caveat mcp-server
 codex mcp add lattice -- lattice-mcp
 codex mcp add aiterm -- aiterm-mcp
-codex mcp add aishell --env AISHELL_CAPABILITY_SET=expanded-v1 -- aishell-mcp
 ```
 
 STDIO の environment は closed-mode として扱う。親 shell の値が必要だと推測して継承に頼らず、`mcp_servers.<id>.env` / `env_vars` に必要最小限を明示する。secret をコマンド行・repo・会話ログに書かない。OAuth は `codex mcp login <name>` を対話 H の下で行い、未認証の任意 MCP は理由付き WARN とする。
 
-疎通は書込みを伴わない最小操作で確認する。`caveat_search`、OpenAI Docs検索、`aiterm`のsession listはread-only。コード構造面は`lattice-mcp`だけを使い、indexが無ければtyped guidanceに従う。独立Codegraphをfallback起動しない。AIShellは対話登録と工場疎通で入口を分ける——対話hostは`AISHELL_CAPABILITY_SET=expanded-v1`の高密度面へ登録し、工場疎通は`AISHELL_TOOL_PROFILE=factory`でだけ見える`factory_diagnostics`でschema `aishell.native_factory_diagnostics.v1`、product version、privacy 4項目falseを確認する。pathを返す`runtime_status`を工場疎通の代用にしない。gpt-connectorの`sessions`はread-onlyだが、Chat送信は依頼に必要な時だけ行う。Oracleは互換・rollback時だけ参照する。
+疎通は書込みを伴わない最小操作で確認する。`caveat_search`、OpenAI Docs検索、`aiterm`のsession listはread-only。コード構造面は`lattice-mcp`だけを使い、indexが無ければtyped guidanceに従う。独立Codegraphをfallback起動しない。gpt-connectorの`sessions`はread-onlyだが、Chat送信は依頼に必要な時だけ行う。Oracleは互換・rollback時だけ参照する。

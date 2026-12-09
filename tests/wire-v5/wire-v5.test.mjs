@@ -83,21 +83,6 @@ test('v5 clientのprivacy gateはAIShellの許可pathを拒否する', () => {
     'clientのprivacy gateをserverより弱くしない');
 });
 
-test('v5 scanはAIShellを非対応profileで構造的not_applicableにする', async () => {
-  const source = await readFile(new URL('../../lib/factory/v5.mjs', import.meta.url), 'utf8');
-  assert.match(source, /aishellProduct\(\{ cwd, profile: host\.profile\b/u,
-    'host profileをaishellProductへ渡し、非対応hostでnot_applicableを返させる');
-  // 言及ではなく実際の起動を見る。commentに書いた禁止事項でtestを緑にしない。
-  assert.doesNotMatch(source, /run\('(?:osascript|\/bin\/sh|\/bin\/bash|sh|bash)'/u,
-    'shell / AppleScriptを直接起動する暗黙fallbackを足さない');
-
-  const adapter = await readFile(new URL('../../lib/factory/scan.mjs', import.meta.url), 'utf8');
-  const start = adapter.indexOf('export async function aishellProduct(');
-  const body = adapter.slice(start, start + 900);
-  assert.match(body, /profile !== 'mac'/u, '非対応profileを構造的に分岐する');
-  assert.match(body, /not_applicable/u, '非対応profileはnot_applicableを返す');
-});
-
 test('v5 reporterはv5専用のendpoint・outbox・stateだけを使う', async () => {
   const reporter = await readFile(new URL('../../bin/factory-reporter-v5.mjs', import.meta.url), 'utf8');
   assert.match(reporter, /\/api\/factory\/v5\/reports/u);

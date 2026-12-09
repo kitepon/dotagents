@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
 import { validateReportV9 } from '../../lib/factory/contract.mjs';
-import { aishellProduct, serverManagerNative } from '../../lib/factory/scan.mjs';
+import { serverManagerNative } from '../../lib/factory/scan.mjs';
 import { scanV9 } from '../../lib/factory/v9.mjs';
 
 const NOW = '2026-10-03T05:17:00.000Z';
@@ -34,7 +34,10 @@ const checks = (product) => product.checks.map((item) => [item.check_id, item.st
 
 test('時間切れはcli_timeoutで報告し、製品側の契約違反と区別する', { concurrency: false }, async (t) => {
   const box = await sandbox(t);
-  const report = await box.scan(async (command) => command === 'git' ? GIT : TIMED_OUT);
+  const report = await box.scan(async (command) => {
+    assert.notEqual(command, 'aishell-mcp');
+    return command === 'git' ? GIT : TIMED_OUT;
+  });
   validateReportV9(report);
 
   for (const id of ['caveat', 'throughline', 'spotter', 'aiterm-mcp', 'lattice', 'unai']) {
@@ -60,8 +63,8 @@ test('時間切れはcli_timeoutで報告し、製品側の契約違反と区別
     .flatMap(([id, product]) => product.checks.filter((item) => item.status === 'fail').map((item) => `${id}:${item.check_id}`));
   assert.deepEqual(failed, []);
 
-  const aishell = await aishellProduct({ runner: async () => TIMED_OUT, profile: 'mac' }, NOW);
-  assert.deepEqual(checks(aishell), [['native_diagnostics', 'unverified', 'cli_timeout']]);
+  assert.deepEqual(checks(report.products.aishell), [['factory_management', 'skipped', 'retired_from_factory']]);
+  assert.equal(report.products.aishell.presence_status, 'not_applicable');
   const serverManager = await serverManagerNative({}, NOW, async () => TIMED_OUT);
   assert.deepEqual(checks(serverManager), [['external_readiness', 'unverified', 'cli_timeout']]);
 });

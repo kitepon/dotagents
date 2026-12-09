@@ -483,22 +483,6 @@ fi
       step_failed "setup.$setup_product"
     fi
   done
-  for pkg in "${PACKAGES[@]}"; do
-    if [[ "$pkg" = @quolu/aishell ]]; then
-      macos_major="$(sw_vers -productVersion 2>/dev/null)" || macos_major=''
-      macos_major="${macos_major%%.*}"
-      if [[ ! "$macos_major" =~ ^[0-9]+$ ]]; then
-        printf 'FAILED: AIShellの対応判定に必要なmacOS版を取得できない\n'
-        step_ran setup.aishell
-        step_failed setup.aishell
-      elif [[ "$macos_major" -lt 15 ]]; then
-        printf 'SKIPPED: AIShellの登録はmacOS 15以上だけに対応\n'
-      else
-        step_ran setup.aishell
-        if ! node "$SCRIPT_DIR/factory-product-setup.mjs" aishell; then step_failed setup.aishell; fi
-      fi
-    fi
-  done
   if [[ "$setup_project" -eq 1 ]]; then
     step_ran spotter-install
     if ! spotter install -y; then step_failed spotter-install; fi

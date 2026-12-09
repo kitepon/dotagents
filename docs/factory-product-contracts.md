@@ -27,7 +27,7 @@
 | `lattice` / `kitepon/Lattice` | `lattice --version`; `lattice status --json` (`lattice.project_status.v1`); `lattice factory-diagnostics --json` (`lattice.native_factory_diagnostics.v1`) | typed project status、native overall、sensor/readiness。工程案内は`lattice session-context --json`の公開契約に従い、表示する既知項目だけ型と長さを検査する。内包TODOの版・未使用項目を固定しない | [Lattice product contract](https://github.com/kitepon/Lattice/blob/main/docs/00_product-contract.md) |
 | `aiterm-mcp` / `kitepon/aiterm-mcp` | MCP `diagnostics` (`aiterm-mcp.factory-diagnostics.v1`) | stdio initialize後のread-only診断。PTY/agent起動をhealth checkにしない | [aiterm-mcp docs](https://github.com/kitepon/aiterm-mcp/tree/main/docs) |
 | `servermanager` / `kitepon/ServerManager` | loopback `/readyz`、deploy revision manifest | server hostだけreadiness/revision/freshnessを外部probe。DBやPi5 stateを直接読まない | [ServerManager docs](https://github.com/kitepon/ServerManager/tree/main/docs) |
-| `aishell` / `kitepon/aishell` | MCP `factory_diagnostics` (`aishell.native_factory_diagnostics.v1`) と initialize version | Apple Silicon macOSだけ。factory profileのprivacy済みprojectionを消費し、通常tool profileへ混ぜない | [AIShell diagnostics](https://github.com/kitepon/aishell/blob/main/docs/factory-diagnostics.md) |
+| `aishell` / `kitepon/aishell` | 2026-12-09 retired | wire v5〜v9 の固定欄には `not_applicable` を返す。GitHub に保存 | [AIShell](https://github.com/kitepon/aishell) |
 | `unai` / `kitepon/unai` | `unai --version`; `unai factory-diagnostics --json` (`unai.native_factory_diagnostics.v2`) | native overall/version/manifest整合とClaude/Codex/Grok/Cursorのskill projection。校正本文・voice・履歴を読まない | [unai README](https://github.com/kitepon/unai#readme) |
 
 ## 第三者・基盤toolchain

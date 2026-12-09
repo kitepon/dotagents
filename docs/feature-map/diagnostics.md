@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | `scan.mjs:nativeCli/projectNativeStatus` | 旧wireの公開診断起動と状態投影 | 不正JSON/非成功/形不一致はunverified。旧固定Codegraph欄はnot_applicableで再導入しない |
 | 同`latticeProduct/latticeNative` | `lattice factory-diagnostics --json`→版/overall | exitとoverallの整合を検査。ENOENTはmissing、timeout/不正はunverified。個別checkを再集約しない |
-| 同`aishellProduct/aishellNative` | Mac profileだけ`aishell-mcp`にinitialize→factory_diagnostics。専用factory profileを渡す | 非Macは起動せずunsupported/not_applicable。ready/版/runtime metadataだけ投影し、内部issues/pathを転送しない |
+| wire v5〜v9 の AIShell 欄 | 固定製品集合に互換用として残す | 全端末で `not_applicable` を返し、AIShell を起動しない |
 | 同`codexSidecarNative/aitermNative` | 旧sidecar readiness/3package版照合、aiterm MCPのdiagnostics | 未確認/不整合をinstalled成功へしない。旧sidecarを現行の管理対象へ復帰させない |
 | 同`projectServerManagerProbe/serverManagerNative` | serverだけ`bughub-external-probe --json`、外側7秒。固定6check/理由/版/revisionとexitを検査 | 不正/到達不明はunverified。database/schemaのfailはfatal、他はhigh。旧経路のresolution生成と現行scanでの除外は別段階 |
 | 同`thirdParty/thirdPartyVersionCheck` | 旧MarkItDown/Oracleの版と対応major/minor、fixture/doctor | 版不明はunverified、prerelease/範囲外はunsupported。MarkItDown tempはfinallyで削除 |
@@ -41,11 +41,11 @@ v9 CLIの明示managed-entry時は`caveat-entry.mjs:createCaveatDiagnosticPort`�
 
 ## 全接点と検証の境界
 
-公開exportはscan/lattice/aishell/ServerManager投影、v5の製品parser/GPT投影/scan/finalize、v8 projector、v9 Jev、Caveat parser/部品表/表示、toolchain parse/compare。v5はscan.mjsの既adapterをimportし、v6→v7→v8→v9へ合成され、各scan CLI/runnerへ返る。旧v2/v4の個別投影は別実装で、同じ関数名や定数のliteral参照だけで同一契約としない。
+公開exportはscan/lattice/ServerManager投影、v5の製品parser/GPT投影/scan/finalize、v8 projector、v9 Jev、Caveat parser/部品表/表示、toolchain parse/compare。v5はscan.mjsの既adapterをimportし、v6→v7→v8→v9へ合成され、各scan CLI/runnerへ返る。旧v2/v4の個別投影は別実装で、同じ関数名や定数のliteral参照だけで同一契約としない。
 
-参照候補を当席のphase8-diagnostic-contacts.txt/phase8-projection-contacts.txtへ固定した。動的runCommand、Caveat port、entry選択、外部callerは機械索引だけでは網羅を証明できない。設定面はHOME settings/TOML/hooks、npm PATH/APPDATA、台帳path、AISHELL_TOOL_PROFILE。新しい設定や権限は足さない。
+参照候補を当席のphase8-diagnostic-contacts.txt/phase8-projection-contacts.txtへ固定した。動的runCommand、Caveat port、entry選択、外部callerは機械索引だけでは網羅を証明できない。設定面はHOME settings/TOML/hooks、npm PATH/APPDATA、台帳path。新しい設定や権限は足さない。
 
-既fixtureは`tests/factory-scan`のaishell/lattice/servermanager adapter、caveat-diagnostics/components/sync-message/reporting-specificity、v5-aiterm-cursor、command-timeout、更新系toolchain fixture、およびwire-v7/v8/v9を対応先に持つ。今回aishell/servermanager/caveat-diagnosticsの本文を確認し、残るfixtureは接点索引と既調査に留まる。全意味確認・実行済みとはしない。コード変更のない調査なので既122試験や他host試験は反復していない。
+既fixtureは`tests/factory-scan`のlattice/servermanager adapter、caveat-diagnostics/components/sync-message/reporting-specificity、v5-aiterm-cursor、command-timeout、更新系toolchain fixture、およびwire-v7/v8/v9を対応先に持つ。今回servermanager/caveat-diagnosticsの本文を確認し、残るfixtureは接点索引と既調査に留まる。全意味確認・実行済みとはしない。コード変更のない調査なので既122試験や他host試験は反復していない。
 
 ## 維持する構造と残り
 

@@ -8,8 +8,8 @@
 
 | 項目 | 現在値 |
 |---|---|
-| 現役管理対象 | 11製品 |
-| 自作コア | 8製品 |
+| 現役管理対象 | 10製品 |
+| 自作コア | 7製品 |
 | 第三者管理 | 3製品 |
 | 現役wire | v9（schema `9.0`、17製品） |
 | 本番BugHub endpoint | `/api/factory/v9/reports` |
@@ -19,7 +19,7 @@
 
 ## 製品集合
 
-- 自作コア: `caveat`、`throughline`、`spotter`、`lattice`、`aiterm-mcp`、`aishell`、`servermanager`、`unai`
+- 自作コア: `caveat`、`throughline`、`spotter`、`lattice`、`aiterm-mcp`、`servermanager`、`unai`
 - 第三者管理: `markitdown`、`jev-ultrafast`、`agent-desktop`
 - 現役wire: `caveat`、`throughline`、`spotter`、`lattice`、`markitdown`、`gpt-connector`、`aiterm-mcp`、`codex-sidecar`、`servermanager`、`claude-code`、`codex-cli`、`grok-build`、`aishell`、`peertable`、`unai`、`jev-ultrafast`、`agent-desktop`
 

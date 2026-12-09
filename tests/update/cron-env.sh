@@ -138,7 +138,7 @@ if [ "${THROUGHLINE_SELF_UPDATE_OPAQUE:-0}" -eq 1 ]; then echo 'product-owned-ou
 echo '{"schema":"throughline.self_update.v1","status":"already_current"}'
 EOF
 # 製品入口は公開commandとしてstub化し、工場の呼出し回数と順序を確認する。
-for setup_command in aiterm-setup caveat gpt-connector codex-sidecar lattice aishell-setup; do
+for setup_command in aiterm-setup caveat gpt-connector codex-sidecar lattice; do
   cat > "$TEST_HOME/npm-global/bin/$setup_command" <<'EOF'
 #!/bin/sh
 printf '%s:setup:%s:%s\n' "${RUN_ID:-default}" "${0##*/}" "$*" >> "$HOME/update-events.log"
@@ -259,7 +259,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 if (!same(npmPackagesForHost({ os: 'Linux', arch: 'x64' }), base)
  || !same(npmPackagesForHost({ os: 'Windows_NT', arch: 'x64' }), base)
  || !same(npmPackagesForHost({ os: 'Darwin', arch: 'x64' }), [...base])
- || !same(npmPackagesForHost({ os: 'Darwin', arch: 'arm64' }), [...base, '@quolu/aishell'])) process.exit(1);
+ || !same(npmPackagesForHost({ os: 'Darwin', arch: 'arm64' }), base)) process.exit(1);
 EOF
 [ "$(grep -c '^normal:' "$TEST_HOME/npm-calls.log")" -eq "$expected_npm_packages" ] \
   || fail "curated package集合を fake npm へ正確に渡していない"
