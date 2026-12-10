@@ -64,6 +64,12 @@ test('Grok checkはactual stable internal schemaとversion flag整合だけを�
     { ...GROK, extra: true },
   ];
   for (const value of invalid) assert.throws(() => parseGrokUpdateJson(JSON.stringify(value)));
+  // Grok 2.0.15 shape (4 keys, 2026-12-10 mac-kite read).
+  const v2 = { currentVersion: '2.0.15', installedVersion: '2.0.15', latestVersion: '2.0.15', updateAvailable: false };
+  assert.deepEqual(parseGrokUpdateJson(JSON.stringify(v2), { postUpdate: true }), v2);
+  for (const value of [{ ...v2, installedVersion: '2.0.14' }, { ...v2, updateAvailable: true }, { ...v2, extra: 1 }]) {
+    assert.throws(() => parseGrokUpdateJson(JSON.stringify(value)));
+  }
   assert.throws(() => parseGrokUpdateJson(JSON.stringify(GROK), { postUpdate: true }));
   assert.equal((await run('grok-check', JSON.stringify(GROK))).code, 0);
   assert.equal((await run('grok-post', JSON.stringify(GROK))).code, 1);
