@@ -22,7 +22,7 @@ non-null errorを正常、current／latestと`updateAvailable`の矛盾やdowngr
    object、array、複数JSON、人間向け文字列、未知versionではinstallを開始せず`registry_unavailable`で非0にする。
 2. installed versionがlatestより新しい時は`@latest` installを開始せず`downgrade_refused`で非0にする。
    installed不明かつlatest既知は欠損修復としてinstallを許す。別製品の更新と最終factory reportは継続する。
-3. Grok checkはexact 7 keys、strict semver、`installer=internal`、`channel=stable`、`error=null`、
+3. Grok checkはexact 7 keys（Grok 2.0.15以降はcurrent/installed/latest/updateAvailableの4 keysで`installedVersion=currentVersion`も受理。installer・channel・autoUpdate・errorを返さなくなったため）、strict semver、`installer=internal`、`channel=stable`、`error=null`、
    `autoUpdate=null|boolean`を要求する。current < latestの場合だけ`updateAvailable=true`、同値の場合だけfalseを許す。
    current > latestはdowngradeとして拒否する。
 4. update後はcurrent=latestかつ`updateAvailable=false`だけ成功とし、CLI消失、schema drift、partial updateを
