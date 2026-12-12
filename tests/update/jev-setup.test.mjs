@@ -74,6 +74,18 @@ test('デスクトップはMacだけ、npm latestと上流Skillを導入する',
   assert.equal(JSON.stringify(calls).includes('0.4.7'), false);
 });
 
+test('固定revisionが導入済みならCargoを再ビルドしない', async (t) => {
+  const home = await homeFor(t); const calls = [];
+  const repository = 'https://github.com/quolu/agent-desktop.git';
+  const revision = 'd'.repeat(40);
+  await mkdir(join(home, '.config', 'dotagents'), { recursive: true });
+  await writeFile(join(home, '.config', 'dotagents', 'agent-desktop-fork.json'), JSON.stringify({ repository, revision }));
+  await setupJevProduct('agent-desktop', { home, platform: 'darwin', output: quiet, releaseCheck: async () => null,
+    execute: async (cmd, args) => { calls.push([cmd, args]); return cmd === 'cargo' ? { ...ok, stdout: `agent-desktop v0.9.4 (${repository}?rev=${revision}#dddddddd):` } : ok; } });
+  assert.ok(calls.some(([cmd, args]) => cmd === 'cargo' && args[0] === 'install' && args[1] === '--list'));
+  assert.equal(calls.some(([cmd, args]) => cmd === 'cargo' && args.includes('--force')), false);
+});
+
 test('端末別fork指定は公式npm版を外して固定revisionをCargo導入する', async (t) => {
   const home = await homeFor(t); const calls = [];
   const config = join(home, '.config', 'dotagents', 'agent-desktop-fork.json');
