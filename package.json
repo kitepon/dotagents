@@ -1,6 +1,9 @@
 {
   "name": "dotagents-factory",
   "private": true,
+  "scripts": {
+    "test": "node scripts/test.mjs"
+  },
   "engines": {
     "node": ">=24"
   },
