@@ -101,6 +101,19 @@ jobs:
         if: inputs.dependency-command != '' && matrix.environment == 'windows-native'
         shell: C:\Progra~1\Git\bin\bash.exe --noprofile --norc -e -o pipefail {0}
         run: ${{ inputs.dependency-command }}
+      - name: affected unit tests via testgate (v0.3.37)
+        if: github.event_name == 'pull_request' && matrix.environment == 'linux-workstation'
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          # Clone outside the worktree so testgate's changed-file scan never sees it.
+          rm -rf "${{ runner.temp }}/testgate"
+          git init -q "${{ runner.temp }}/testgate"
+          git -C "${{ runner.temp }}/testgate" fetch -q --depth 1 https://github.com/kitepon/testgate.git a847b74301bb1324c9c64739795113c3f3637a1d
+          git -C "${{ runner.temp }}/testgate" checkout -q FETCH_HEAD
+          node "${{ runner.temp }}/testgate/bin/testgate.mjs" run --base "origin/$BASE_REF" -- node --test --test-concurrency=1 tests/
+          tail -n 1 "${XDG_STATE_HOME:-$HOME/.local/state}/testgate/log.jsonl" || true
       - name: product full test
         if: matrix.environment != 'windows-native'
         shell: bash
