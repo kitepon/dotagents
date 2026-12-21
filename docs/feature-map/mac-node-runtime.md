@@ -10,7 +10,7 @@ No exclusive physical-cache allocation or all-consumer exit handoff exists on th
 
 | Owner / function | Callers and inputs | Output and state owned | Refusal / failure |
 | --- | --- | --- | --- |
-| Dotagents, `lib/factory/mac-node-runtime.sh` (source; not linked into HOME by install.sh) | dotagents repo; deployed copy only | Pinned `version sha256` case table (one line per pin) | An unpinned pair exits 2 before touching the filesystem. |
+| Dotagents, `lib/factory/mac-node-runtime.sh` (source; not linked into HOME by install.sh) | dotagents repo; deployed copy only | Pinned `version sha256` case table (one line per pin; currently 24.22.0 kept for transition and 24.24.0, official `SHASUMS256.txt` of `node-v24.24.0-darwin-arm64.tar.gz`, for SEC-271) | An unpinned pair exits 2 before touching the filesystem. |
 | Dotagents, host copy `/usr/local/libexec/dotagents/factory-node-runtime.sh` (root:wheel 0755, dir root:wheel 0755) | Product workflow step on the Mac runner (UID 600), or the deployment staging run (`sudo -u factory-runner`) with `<version> <sha256>` | Selected or newly published generation; receipt JSON on stdout; `directory=` and `node=` appended to `GITHUB_OUTPUT` when set | Not darwin-arm64, relative base, unpinned pair, no safe root creatable, download/SHA/extract/verify failure: non-zero exit; only the process's own unpublished `gN` is removed. |
 | Product repo workflow | Calls the host copy with the version+SHA it needs; consumes `steps.<id>.outputs.node` | Its own tests | Products do not install Node under the runner home, do not pass a base, do not delete generations. |
 | ESET rule (Brid / Owner) | Exact `execPath` from the receipt | Allow rule for that one path | Not part of this script. A new generation path needs a new rule. |

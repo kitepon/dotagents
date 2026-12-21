@@ -13,6 +13,7 @@ sha256=${2:?official darwin-arm64 archive sha256 required}
 # Pinned factory Nodes: one "<version> <official darwin-arm64 archive sha256>" pattern per line.
 case "$version $sha256" in
   "24.22.0 6a9724d9b50a5f22b4816cded441b5a8d9ddae546191a5e5b7efa5a5e2ee26d5") ;;
+  "24.24.0 a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14") ;;
   *) echo "factory-node-runtime: $version $sha256 is not a pinned factory Node" >&2; exit 2 ;;
 esac
 base=${FACTORY_NODE_BASE:-/Users/Shared}
