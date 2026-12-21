@@ -26,7 +26,7 @@ async function fixture(t) {
   await writeFile(path.join(stubs, 'curl'), '#!/bin/sh\nexit 22\n', { mode: 0o755 });
   const script = path.join(work, 'factory-node-runtime.sh');
   const text = await readFile(source, 'utf8');
-  const pinned = text.replace(/^ {2}"24\.22\.0 [0-9a-f]{64}"\) ;;$/mu, `  "${version} ${sha}") ;;`);
+  const pinned = text.replace(/^ {2}"\d+\.\d+\.\d+ [0-9a-f]{64}"\) ;;$/mu, `  "${version} ${sha}") ;;`);
   assert.notEqual(pinned, text, 'pin line must be replaceable');
   await writeFile(script, pinned, { mode: 0o755 });
   const run = (args = [version, sha]) => {
@@ -66,6 +66,11 @@ async function snapshot(dir) {
 }
 
 const outputs = async (file) => Object.fromEntries((await readFile(file, 'utf8')).trim().split('\n').map((line) => line.split(/=(.*)/su).slice(0, 2)));
+
+test('official pins are present in the script', async () => {
+  const text = await readFile(source, 'utf8');
+  for (const pin of ['24.22.0 6a9724d9b50a5f22b4816cded441b5a8d9ddae546191a5e5b7efa5a5e2ee26d5', '24.24.0 a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14']) assert.ok(text.includes(`  "${pin}") ;;`), pin);
+});
 
 test('unpinned version or sha is refused before anything is created', { skip: !supported }, async (t) => {
   const { base, run } = await fixture(t);
