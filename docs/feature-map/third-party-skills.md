@@ -42,6 +42,17 @@ flowchart LR
 
 No persisted state other than the directories themselves; no lock, no prompt, no quarantine.
 
+## Retired upstream pieces (agent-desktop, macOS)
+
+Upstream removed the `jev-desktop` helper and skill (commit `6c62073e`, 2026-12-09), so desktop operation is the upstream `agent-desktop` skill and CLI without a Jev loop (agreed with the JEV coordinator).
+
+| Item | Treatment by jev-setup |
+| --- | --- |
+| `~/.agents/skills/jev-desktop`, `~/.codex/skills/jev-desktop` | removed (installed by this factory, no longer published). Absent stays absent |
+| `~/.codex/skills/agent-desktop` | removed only after the pinned copy in `~/.agents/skills` is in place (no duplicate, unpinned copy) |
+| `~/Developer/agent-desktop` | no longer cloned or pulled. Existing directories are never deleted (JEV's version collector still reads them) |
+| `~/.config/dotagents/agent-desktop-fork.json` | unchanged: the pinned-revision CLI install still honours it |
+
 ## Changing a pin
 
 Read every file of the skill directory at the new commit, then update `commit`, the file list and the hashes in one PR. A new script or `node_modules` entry is a review finding, not something to list.
