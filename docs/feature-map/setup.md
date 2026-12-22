@@ -42,9 +42,9 @@ Windows手動setupは毎時reporter taskを退役させ、日次setupが更新�
 
 `product-setup.mjs:PRODUCT_SETUP_COMMANDS/runProductSetup/setupOutcome`は製品の公開入口を引数配列で呼ぶ。stdinを閉じ、15分/1MiBと15秒ごとの経過表示を持つ。timerはfinallyで解除。ready、GPT partial/action_required、Lattice partial、failedを分け、製品内部の対応OS/登録内容を再判定しない。runner throwや表示先の例外は上位へ返る。外部製品の完了・認証待ちと工場全体の配送成功は別である。
 
-`typesafe-setup.mjs:setupTypeSafe`はcredential取得→公式skillの4面導入→一覧/全agent確認→30秒実API分類smokeを順に行う。後半の失敗でも先行skill/credentialを戻さない。今回このAPIや導入を実行していない。
+`typesafe-setup.mjs:setupTypeSafe`はcredential取得→[固定版skill](third-party-skills.md)の導入（取得した全fileのSHA-256照合）→30秒実API分類smokeを順に行う。後半の失敗でも先行skill/credentialを戻さない。今回このAPIや導入を実行していない。
 
-`jev-setup.mjs:setupJevProduct`はOS対応とfork設定形式を検査し、既checkoutのorigin/dirtyを拒否境界にする。上流/forkの取得、uv/npm/cargoによる導入、必要な版照合後にfork設定を解除する。途中失敗したcheckout/導入物は残る。公式releaseでのfork卒業判定は`jev-fork-release.mjs`の別責務。GUI起動や他製品の内部修理は含めない。
+`jev-setup.mjs:setupJevProduct`はOS対応とfork設定形式を検査し、既checkoutのorigin/dirtyを拒否境界にする。上流/forkの取得、uv/npm/cargoによる導入、必要な版照合後にfork設定を解除する。agent-desktopはcheckoutを持たず、CLI導入後に[固定版skill](third-party-skills.md)を配る。途中失敗したcheckout/導入物は残る。公式releaseでのfork卒業判定は`jev-fork-release.mjs`の別責務。GUI起動や他製品の内部修理は含めない。
 
 ## setup補助のsource契約
 

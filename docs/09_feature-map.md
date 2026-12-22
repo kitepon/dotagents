@@ -19,7 +19,7 @@ Dotagents全体の図起点リファクタリング候補の現状資料。対�
 | host setup | Mac/Linux common/Windows nativeの`bin/setup-*factory*` | [3OS setupとscheduler](feature-map/setup.md)。root前提/profile/fork/観測helperまで本文確認。実OS/runner metadata・trustは未確認 |
 | 親別hook・skill・model選定 | 4harness面、`lib/pick-model.mjs`、各bin/hooks | [親hook/skill/agent接続](feature-map/harness.md)と[モデル候補選定](feature-map/model-selection.md)。定義/実装/配布本文を確認。実session発火/モデル適用と全fixtureは未確認 |
 | source同期/日次更新 | `bin/agents-source-update.mjs`、`bin/agents-update.sh` | [更新・確定](feature-map/update.md)。本文の順序・分岐/部分保持を確認。製品setup内部とcaller全体の排他は未確認 |
-| 製品公開setupと任意連携 | `lib/factory/product-setup.mjs`、`typesafe-setup.mjs`、`jev-setup.mjs`、`bin/setup-1password.sh` | [公開導入/認証/保持](feature-map/setup.md)。helperと明示1Password入口を本文確認。任意化修理・実credential/外部操作は別 |
+| 製品公開setupと任意連携 | `lib/factory/product-setup.mjs`、`typesafe-setup.mjs`、`jev-setup.mjs`、`pinned-skill.mjs`（[固定版の第三者skill](feature-map/third-party-skills.md)）、`bin/setup-1password.sh` | [公開導入/認証/保持](feature-map/setup.md)。helperと明示1Password入口を本文確認。任意化修理・実credential/外部操作は別 |
 | 日次/毎時scheduler | `bin/agents-update-scheduler.mjs`、`bin/factory-reporter-scheduler.mjs`、`lib/factory/windows-scheduler.mjs` | [登録・解除・保持](feature-map/setup.md)。OS別artifact/hidden launcher/照合/失敗を本文確認。実登録/自然回の成立は別 |
 | 製品公開診断と投影 | `lib/factory/scan.mjs`、`v2.mjs`/`v4.mjs`〜`v9.mjs`、`command.mjs` | [診断詳細](feature-map/diagnostics.md)→[旧wire診断](feature-map/legacy-diagnostics.md)・[Caveat保持](feature-map/caveat-evidence.md)。source/差分と未接続候補を確認。全fixture/実OSは未完 |
 | 毎時runner/台帳確定/receipt | `bin/factory-reporter-v9-schedule-runner.mjs`→v5共通runner、`bin/factory-toolchain-ledger.mjs` | [更新・確定](feature-map/update.md)。本文とfinalize投影/receiptを確認。全wireのscan/transportと実OSは未確認 |
