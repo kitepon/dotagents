@@ -7,19 +7,21 @@ import { setupTypeSafe } from '../../lib/factory/typesafe-setup.mjs';
 import { loadTypeSafeKey, typeSafeKeyPath } from '../../lib/factory/typesafe-credentials.mjs';
 
 const secret = '試験専用の秘密';
-const installed = [{ name: 'typesafe-ai', scope: 'global', source: 'typesafe-ai/skills', agents: ['Claude Code', 'Codex', 'Cursor', 'Grok Build'] }];
-const success = { ok: true, stdout: JSON.stringify(installed) };
+const success = { ok: true, stdout: '' };
+const installSkill = async () => {};
 const apiSuccess = () => ({ ok: true, json: async () => ({ answers: { intent: { type: 'choice', choice: 'purchase_advice' } } }) });
 const quiet = { write() {} };
 
-test('公式導入・一覧確認・実APIの順に完了し、秘密を報告しない', async () => {
-  const calls = [];
+test('固定版skillを4面へ導入してから実APIを確認し、秘密を報告しない', async () => {
+  const installs = [];
   let output = '';
   const receipt = await setupTypeSafe({
+    home: '/h',
+    installSkill: async (name, roots) => { installs.push([name, roots]); },
     loadKey: async () => secret,
-    execute: async (command, args) => { calls.push([command, args]); return success; },
+    execute: async () => assert.fail('外部commandを呼んだ'),
     request: async (url, init) => {
-      assert.equal(calls.length, 2);
+      assert.equal(installs.length, 1);
       assert.equal(url, 'https://api.typesafe.ai/v1/systemone');
       assert.equal(init.headers.Authorization, `Bearer ${secret}`);
       assert.equal(JSON.parse(init.body).model, 'jev-latest');
@@ -27,21 +29,15 @@ test('公式導入・一覧確認・実APIの順に完了し、秘密を報告�
     },
     output: { write: (text) => { output += text; } },
   });
-  assert.deepEqual(calls[0], ['npx', ['--yes', 'skills', 'add', 'typesafe-ai/skills', '--skill', 'typesafe-ai', '--global', '--agent', 'codex', 'claude-code', 'cursor', 'grok', '--yes']]);
-  assert.deepEqual(calls[1], ['npx', ['--yes', 'skills', 'list', '--global', '--json']]);
+  assert.deepEqual(installs[0], ['typesafe-ai', ['.agents', '.claude', '.grok'].map((dir) => join('/h', dir, 'skills'))]);
   assert.equal(receipt.state, 'ready');
   assert.equal((output + JSON.stringify(receipt)).includes(secret), false);
 });
 
-test('導入失敗または一覧不整合からAPI確認へ進まない', async () => {
-  for (const [result, message] of [
-    [{ ok: false, reason: 'exit', code: 3 }, 'TYPESAFE_INSTALL_FAILED'],
-    [{ ok: true, stdout: 'invalid' }, 'TYPESAFE_LIST_INVALID'],
-    [{ ok: true, stdout: '[]' }, 'TYPESAFE_SKILL_NOT_INSTALLED'],
-  ]) {
-    await assert.rejects(setupTypeSafe({ loadKey: async () => secret, execute: async () => result,
-      request: async () => assert.fail('APIへ進んだ'), output: quiet }), new RegExp(message));
-  }
+test('導入に失敗したらAPI確認へ進まない', async () => {
+  await assert.rejects(setupTypeSafe({ loadKey: async () => secret,
+    installSkill: async () => { throw new Error('SKILL_PIN_HASH_MISMATCH: typesafe-ai'); },
+    request: async () => assert.fail('APIへ進んだ'), output: quiet }), /SKILL_PIN_HASH_MISMATCH/u);
 });
 
 test('無効キー・通信障害・誤分類・不正JSONは成功にしない', async () => {
@@ -52,7 +48,7 @@ test('無効キー・通信障害・誤分類・不正JSONは成功にしない'
     [async () => ({ ok: true, json: async () => { throw new Error(secret); } }), /TYPESAFE_API_INVALID_JSON/u],
   ];
   for (const [request, expected] of cases) {
-    await assert.rejects(setupTypeSafe({ loadKey: async () => secret, execute: async () => success,
+    await assert.rejects(setupTypeSafe({ loadKey: async () => secret, installSkill, execute: async () => success,
       request, output: quiet }), expected);
   }
 });
@@ -80,7 +76,7 @@ test('鍵が無い端末のsetupは認証仲介の品目`typesafe`で実API確�
     }
     return success;
   };
-  const receipt = await setupTypeSafe({ loadKey: async () => { throw new Error('TYPESAFE_CREDENTIAL_ABSENT'); }, execute, env: {}, output: quiet });
+  const receipt = await setupTypeSafe({ loadKey: async () => { throw new Error('TYPESAFE_CREDENTIAL_ABSENT'); }, execute, installSkill, env: {}, output: quiet });
   assert.deepEqual(receipt, { schema: 'dotagents.typesafe-setup.v1', installed: true, state: 'ready' });
   assert.equal(calls.filter(([command]) => /ssh(\.exe)?$/u.test(command)).length, 1);
 });

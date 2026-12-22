@@ -38,11 +38,11 @@
 
 ### `jev-ultrafast` と `agent-desktop`
 
-上流本体・依存・操作ループ・OS対応・製品設定と修理は上流が所有する。dotagentsは導入・更新呼出し、工場キーの配布、公開versionとsource revisionの報告を所有する。既定の導入は上流最新版を選び、Browser HarnessのCLIはjev-ultrafastの構成要素としてuv toolで更新し、Jev内部の依存版は上流lockに従う。jev-ultrafastを含む端末限定のfork指定と公式版への復帰は[Jev runbook](../shared/runbooks/jev-computer-use.md)に従う。
+上流本体・依存・操作ループ・OS対応・製品設定と修理は上流が所有する。dotagentsは導入・更新呼出し、工場キーの配布、公開versionとsource revisionの報告を所有する。製品本体の既定の導入は上流最新版を選び、Skillは[固定版](feature-map/third-party-skills.md)を配り、Browser HarnessのCLIはjev-ultrafastの構成要素としてuv toolで更新し、Jev内部の依存版は上流lockに従う。jev-ultrafastを含む端末限定のfork指定と公式版への復帰は[Jev runbook](../shared/runbooks/jev-computer-use.md)に従う。
 
-jev-ultrafastはPythonの公開package metadata、checkout revision、Browser Harnessの公開CLI版を読み、agent-desktopは`agent-desktop --version`を読む。agent-desktopの実行バイナリとJevスクリプトのcheckoutを同じrevisionとは扱わない。画面・入力本文・製品設定を読まず、GUIやdaemonを起動しない。導入済みとGUI利用可能を分け、操作未確認は`unverified`、非対応OSは`unsupported`として保持する。両製品のsafe_contextは空集合。
+jev-ultrafastはPythonの公開package metadata、checkout revision、Browser Harnessの公開CLI版を読み、agent-desktopは`agent-desktop --version`を読む。agent-desktopはcheckoutを持たず、source revisionを報告しない。画面・入力本文・製品設定を読まず、GUIやdaemonを起動しない。導入済みとGUI利用可能を分け、操作未確認は`unverified`、非対応OSは`unsupported`として保持する。両製品のsafe_contextは空集合。
 
-正規入口は[jev-ultrafast README](https://github.com/browser-use/jev-ultrafast)と[agent-desktop README](https://github.com/lahfir/agent-desktop)、操作は[上流jev-desktop Skill](https://github.com/lahfir/agent-desktop/blob/main/skills/jev-desktop/SKILL.md)を参照する。工場との接続は[Jev runbook](../shared/runbooks/jev-computer-use.md)にまとめる。
+正規入口は[jev-ultrafast README](https://github.com/browser-use/jev-ultrafast)と[agent-desktop README](https://github.com/vercel-labs/agent-desktop)を参照する。工場との接続は[Jev runbook](../shared/runbooks/jev-computer-use.md)にまとめる。
 
 ### 基盤toolchain
 

@@ -9,6 +9,8 @@ import { jevProduct } from '../../lib/factory/v9.mjs';
 
 const quiet = { write() {} };
 const ok = { ok: true, stdout: '' };
+const skills = [];
+const installSkill = async (name, roots) => { skills.push([name, roots]); };
 async function homeFor(t) { const home = await mkdtemp(join(tmpdir(), 'jev-setup-')); t.after(() => rm(home, { recursive: true, force: true })); return home; }
 
 test('ブラウザは公式cloneとlock付きuv導入だけを行い、GUIを起動しない', async (t) => {
@@ -61,16 +63,23 @@ test('ブラウザJevの指定forkをrevision固定で導入し、上流mainに�
   await assert.rejects(stat(config), { code: 'ENOENT' });
 });
 
-test('デスクトップはMacだけ、npm latestと上流Skillを導入する', async (t) => {
-  const home = await homeFor(t); const calls = [];
+test('デスクトップはMacだけ、npm latestと固定版Skillを入れ、checkoutを作らない', async (t) => {
+  const home = await homeFor(t); const calls = []; skills.length = 0;
+  for (const retired of ['.codex/skills/jev-desktop', '.codex/skills/agent-desktop', 'Developer/agent-desktop']) {
+    await mkdir(join(home, retired), { recursive: true });
+  }
   const execute = async (cmd, args) => { calls.push([cmd, args]); return ok; };
   for (const platform of ['win32', 'linux']) {
     assert.equal((await setupJevProduct('agent-desktop', { home, platform, execute, output: quiet })).state, 'unsupported');
   }
   assert.equal(calls.length, 0);
-  await setupJevProduct('agent-desktop', { home, platform: 'darwin', execute, output: quiet });
+  await setupJevProduct('agent-desktop', { home, platform: 'darwin', installSkill, execute, output: quiet });
   assert.ok(calls.some(([cmd, args]) => cmd === 'npm' && args.includes('agent-desktop@latest')));
-  assert.ok(calls.some(([cmd, args]) => cmd === 'npx' && args.includes('jev-desktop')));
+  assert.equal(calls.some(([cmd]) => cmd === 'npx' || cmd === 'git'), false);
+  assert.deepEqual(skills, [['agent-desktop', [join(home, '.agents', 'skills')]]]);
+  await assert.rejects(stat(join(home, '.codex', 'skills', 'jev-desktop')), { code: 'ENOENT' });
+  await assert.rejects(stat(join(home, '.codex', 'skills', 'agent-desktop')), { code: 'ENOENT' });
+  await stat(join(home, 'Developer', 'agent-desktop'));
   assert.equal(JSON.stringify(calls).includes('0.4.7'), false);
 });
 
@@ -80,7 +89,7 @@ test('固定revisionが導入済みならCargoを再ビルドしない', async (
   const revision = 'd'.repeat(40);
   await mkdir(join(home, '.config', 'dotagents'), { recursive: true });
   await writeFile(join(home, '.config', 'dotagents', 'agent-desktop-fork.json'), JSON.stringify({ repository, revision }));
-  await setupJevProduct('agent-desktop', { home, platform: 'darwin', output: quiet, releaseCheck: async () => null,
+  await setupJevProduct('agent-desktop', { home, platform: 'darwin', installSkill, output: quiet, releaseCheck: async () => null,
     execute: async (cmd, args) => { calls.push([cmd, args]); return cmd === 'cargo' ? { ...ok, stdout: `agent-desktop v0.9.4 (${repository}?rev=${revision}#dddddddd):` } : ok; } });
   assert.ok(calls.some(([cmd, args]) => cmd === 'cargo' && args[0] === 'install' && args[1] === '--list'));
   assert.equal(calls.some(([cmd, args]) => cmd === 'cargo' && args.includes('--force')), false);
@@ -93,7 +102,7 @@ test('端末別fork指定は公式npm版を外して固定revisionをCargo導入
   const revision = 'c'.repeat(40);
   await mkdir(join(home, '.config', 'dotagents'), { recursive: true });
   await writeFile(config, JSON.stringify({ repository, revision }));
-  const result = await setupJevProduct('agent-desktop', { home, platform: 'darwin', output: quiet,
+  const result = await setupJevProduct('agent-desktop', { home, platform: 'darwin', installSkill, output: quiet,
     releaseCheck: async () => null,
     execute: async (cmd, args) => { calls.push([cmd, args]); return ok; } });
   assert.equal(result.revision, revision);
@@ -101,32 +110,13 @@ test('端末別fork指定は公式npm版を外して固定revisionをCargo導入
   assert.ok(calls.some(([cmd, args]) => cmd === 'cargo' && args.includes(repository) && args.includes(revision) && args.includes(join(home, '.local'))));
   assert.equal(calls.some(([cmd, args]) => cmd === 'npm' && args.includes('agent-desktop@latest')), false);
   await writeFile(config, JSON.stringify({ repository, revision: 'bad' }));
-  await assert.rejects(setupJevProduct('agent-desktop', { home, platform: 'darwin', output: quiet,
+  await assert.rejects(setupJevProduct('agent-desktop', { home, platform: 'darwin', installSkill, output: quiet,
     releaseCheck: async () => null,
     execute: () => assert.fail('不正な指定でコマンドを実行しない') }), /JEV_FORK_CONFIG_INVALID/);
   await writeFile(config, 'null');
-  await assert.rejects(setupJevProduct('agent-desktop', { home, platform: 'darwin', output: quiet,
+  await assert.rejects(setupJevProduct('agent-desktop', { home, platform: 'darwin', installSkill, output: quiet,
     releaseCheck: async () => null,
     execute: () => assert.fail('不正な指定でコマンドを実行しない') }), /JEV_FORK_CONFIG_INVALID/);
-});
-
-test('既存agent-desktopのfork指定では分岐した上流mainをpullしない', async (t) => {
-  const home = await homeFor(t); const calls = [];
-  await mkdir(join(home, 'Developer', 'agent-desktop'), { recursive: true });
-  await mkdir(join(home, '.config', 'dotagents'), { recursive: true });
-  const repository = 'https://github.com/quolu/agent-desktop.git';
-  const revision = 'c'.repeat(40);
-  await writeFile(join(home, '.config', 'dotagents', 'agent-desktop-fork.json'), JSON.stringify({ repository, revision }));
-  const execute = async (cmd, args) => {
-    calls.push([cmd, args]);
-    if (cmd === 'git' && args[0] === 'pull') return { ...ok, ok: false, code: 128 };
-    return { ...ok, stdout: cmd === 'git' && args[0] === 'remote' ? 'https://github.com/lahfir/agent-desktop.git' : '' };
-  };
-  const result = await setupJevProduct('agent-desktop', { home, platform: 'darwin', execute,
-    output: quiet, releaseCheck: async () => null });
-  assert.equal(result.revision, revision);
-  assert.ok(calls.some(([cmd, args]) => cmd === 'cargo' && args.includes(revision)));
-  assert.equal(calls.some(([cmd, args]) => cmd === 'git' && args[0] === 'pull'), false);
 });
 
 test('Browser Harnessのforkを固定導入し、公式release確認後に公式版へ移す', async (t) => {
@@ -149,17 +139,17 @@ test('Browser Harnessのforkを固定導入し、公式release確認後に公式
 
 test('Fork卒業はPR、公式release、registry配布、releaseへの包含をすべて要求する', async () => {
   const responses = {
-    'repos/lahfir/agent-desktop/pulls/231': { merged_at: null, merge_commit_sha: 'a'.repeat(40) },
-    'repos/lahfir/agent-desktop/releases/latest': { tag_name: 'v0.9.5' },
-    [`repos/lahfir/agent-desktop/compare/${'a'.repeat(40)}...v0.9.5`]: { status: 'ahead' },
+    'repos/vercel-labs/agent-desktop/pulls/231': { merged_at: null, merge_commit_sha: 'a'.repeat(40) },
+    'repos/vercel-labs/agent-desktop/releases/latest': { tag_name: 'v0.9.5' },
+    [`repos/vercel-labs/agent-desktop/compare/${'a'.repeat(40)}...v0.9.5`]: { status: 'ahead' },
   };
   const execute = async (cmd, args) => ({ ...ok, stdout: cmd === 'gh' ? JSON.stringify(responses[args[1]]) : '"0.9.5"' });
   assert.equal(await officialForkRelease('agent-desktop', { execute }), null);
-  responses['repos/lahfir/agent-desktop/pulls/231'].merged_at = '2026-09-26T00:00:00Z';
+  responses['repos/vercel-labs/agent-desktop/pulls/231'].merged_at = '2026-09-26T00:00:00Z';
   assert.deepEqual(await officialForkRelease('agent-desktop', { execute }), { version: '0.9.5', tag: 'v0.9.5' });
   const npm12 = async (cmd, args) => ({ ...ok, stdout: cmd === 'gh' ? JSON.stringify(responses[args[1]]) : '["0.9.5"]' });
   assert.deepEqual(await officialForkRelease('agent-desktop', { execute: npm12 }), { version: '0.9.5', tag: 'v0.9.5' });
-  responses[`repos/lahfir/agent-desktop/compare/${'a'.repeat(40)}...v0.9.5`].status = 'diverged';
+  responses[`repos/vercel-labs/agent-desktop/compare/${'a'.repeat(40)}...v0.9.5`].status = 'diverged';
   assert.equal(await officialForkRelease('agent-desktop', { execute }), null);
 });
 
@@ -199,7 +189,7 @@ test('agent-desktopの公式導入と旧Cargo版除去が済んでからfork指�
   await writeFile(config, JSON.stringify({ repository: 'https://github.com/quolu/agent-desktop.git', revision: 'a'.repeat(40) }));
   const execute = async (cmd, args) => { calls.push([cmd, args]); return { ...ok,
     stdout: cmd === 'git' && args[0] === 'rev-parse' ? 'a'.repeat(40) : cmd === 'agent-desktop' ? 'agent-desktop 0.9.5' : '' }; };
-  await setupJevProduct('agent-desktop', { home, platform: 'darwin', output: quiet, execute,
+  await setupJevProduct('agent-desktop', { home, platform: 'darwin', installSkill, output: quiet, execute,
     releaseCheck: async () => ({ version: '0.9.5', tag: 'v0.9.5' }) });
   assert.ok(calls.some(([cmd, args]) => cmd === 'cargo' && args[0] === 'uninstall'));
   await assert.rejects(stat(config), { code: 'ENOENT' });
@@ -207,9 +197,9 @@ test('agent-desktopの公式導入と旧Cargo版除去が済んでからfork指�
 
 test('導入失敗を停止として返し、別版や別経路へ切り替えない', async (t) => {
   const home = await homeFor(t); const calls = [];
-  await assert.rejects(setupJevProduct('agent-desktop', { home, platform: 'darwin', output: quiet,
+  await assert.rejects(setupJevProduct('agent-desktop', { home, platform: 'darwin', installSkill, output: quiet,
     execute: async (cmd, args) => { calls.push([cmd, args]); return cmd === 'npm' ? { ok: false, code: 1, stdout: '秘密', stderr: '秘密' } : ok; } }), (error) => /JEV_INSTALL_FAILED/.test(error.message) && !error.message.includes('秘密'));
-  assert.deepEqual(calls.map(([cmd]) => cmd), ['git', 'npm']);
+  assert.deepEqual(calls.map(([cmd]) => cmd), ['npm']);
 });
 
 test('公開probeはOS未対応と導入済みを区別し、GUIの成功を推測しない', async () => {

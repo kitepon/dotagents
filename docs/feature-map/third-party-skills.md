@@ -24,11 +24,12 @@ flowchart LR
 | Entry | `lib/factory/pinned-skill.mjs: installPinnedSkill(name, roots)` |
 | Pin (owned by this module) | `repository`, 40-hex `commit`, `path`, and the complete file list with the SHA-256 of each file |
 | Input | pin name and the target skill roots; no floating ref, no version range |
-| Output | each `<root>/<name>/` holds exactly the pinned files (mode 0644), no other entry |
+| Output | each `<root>/<name>/` holds exactly the pinned files, no other entry |
 | State owner | only `<root>/<name>` for pinned names; other skills are never touched |
-| Targets | typesafe-ai: `~/.agents/skills` (Codex, Cursor), Claude skills, `~/.grok/skills`. agent-desktop: `~/.agents/skills` |
+| Targets | typesafe-ai: `~/.agents/skills` (Codex and Cursor read it; the same layout the `skills` CLI produced), `~/.claude/skills`, `~/.grok/skills`. agent-desktop: `~/.agents/skills` |
 | Unexpected payload | only listed files are ever requested or written, so added scripts or `node_modules` upstream cannot reach HOME; an existing directory with extra entries is rebuilt |
-| Failure | `SKILL_PIN_FETCH_FAILED` (download) or `SKILL_PIN_HASH_MISMATCH` (bytes differ from the pin); nothing is written; the step fails and later update steps continue |
+| Write order | all files are downloaded and verified first; each target is then built in `.<name>.pin-tmp` and swapped in |
+| Failure | `SKILL_PIN_FETCH_FAILED` (download) or `SKILL_PIN_HASH_MISMATCH` (bytes differ from the pin), with the skill name and `repository@commit/path/file`; nothing is written; the step fails and later update steps continue |
 | Recovery | fetch failure: the next run retries. Hash mismatch: review the upstream commit and change the pin in a PR |
 
 ## State transitions (per pinned skill, per run)
