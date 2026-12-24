@@ -16,6 +16,7 @@ RUNNER_USER=factory-runner
 RUNNER_HOME=/Users/factory-runner
 SCALER=/usr/local/libexec/dotagents/factory-runner-scaler.mjs
 CONFIG=/etc/dotagents/factory-runner-scaler.json
+REAPER=/usr/local/libexec/dotagents/factory-runner-reap-orphans.sh
 LABEL=com.kitepon.factory-runner-scaler
 PLIST=/Library/LaunchDaemons/$LABEL.plist
 LOG=$RUNNER_HOME/factory-runner-scaler.log
@@ -75,9 +76,10 @@ for line in "${instances[@]}"; do
   as_runner rm -rf "$root/_work"
 done
 
-# 2. Scaler file and config, root-owned (the runner principal reads them only).
+# 2. Scaler, job hook (orphan reaper) and config, root-owned (the runner principal reads them only).
 install -d -o root -g wheel -m 755 "$(dirname "$SCALER")" /etc/dotagents
 install -o root -g wheel -m 644 "$SRC/lib/factory/runner-scaler.mjs" "$SCALER"
+install -o root -g wheel -m 755 "$SRC/lib/factory/mac-orphan-reaper.sh" "$REAPER"
 as_runner "$NODE" "$SRC/bin/factory-runner-scaler-config.mjs" macos-native "$LOG" >"$CONFIG"
 chown root:wheel "$CONFIG"
 chmod 644 "$CONFIG"
@@ -94,7 +96,7 @@ cat >"$PLIST.new" <<EOF
 	<key>UserName</key><string>$RUNNER_USER</string>
 	<key>GroupName</key><string>$RUNNER_USER</string>
 	<key>WorkingDirectory</key><string>$RUNNER_HOME</string>
-	<key>EnvironmentVariables</key><dict><key>HOME</key><string>$RUNNER_HOME</string><key>PATH</key><string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
+	<key>EnvironmentVariables</key><dict><key>HOME</key><string>$RUNNER_HOME</string><key>PATH</key><string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string><key>ACTIONS_RUNNER_HOOK_JOB_STARTED</key><string>$REAPER</string><key>ACTIONS_RUNNER_HOOK_JOB_COMPLETED</key><string>$REAPER</string></dict>
 	<key>ProcessType</key><string>Interactive</string>
 	<key>Nice</key><integer>10</integer>
 	<key>Umask</key><integer>18</integer>
