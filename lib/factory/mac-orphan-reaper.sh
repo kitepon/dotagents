@@ -5,6 +5,8 @@ set +o pipefail
 # Reap job leftovers of this runner user: booted simulators and orphaned (ppid=1) processes. Never fails a job.
 # usage: factory-runner-reap-orphans.sh [pgid]   (pgid override is for tests)
 ME=$(id -un)
+# Run by any other account, the sweep would kill that user's live tmux server and simulators.
+[ "$ME" = factory-runner ] || exit 0
 PG=${1:-$(ps -o pgid= -p $$ 2>/dev/null | tr -d ' ')}
 [ -n "$PG" ] || exit 0
 snapshot() { ps -axww -o pid=,ppid=,pgid=,user=,command= 2>/dev/null; }
