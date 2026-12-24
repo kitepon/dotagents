@@ -4,15 +4,18 @@
 # shellcheck disable=SC2016 # grepが探す文字列は$SRC・$REAPERを展開させない
 set -euo pipefail
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-U=$(id -un)
+U=factory-runner
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 S="$ROOT/lib/factory/mac-orphan-reaper.sh"
 apply="$ROOT/bin/mac-factory-runner-pool.sh"
 grep -Fq 'install -o root -g wheel -m 755 "$SRC/lib/factory/mac-orphan-reaper.sh" "$REAPER"' "$apply"
 for key in STARTED COMPLETED; do grep -Fq "<key>ACTIONS_RUNNER_HOOK_JOB_$key</key><string>\$REAPER</string>" "$apply"; done
 # $PPID inside the stub is the reaper subshell; its chain up to the reaper itself is added by the stub.
+printf '#!/bin/bash\necho factory-runner\n' >"$T/id"
+chmod +x "$T/id"
 cat >"$T/ps" <<EOF
 #!/bin/bash
+echo "\$@" >>$T/ps.log
 [ "\$1" = -o ] && { echo 500; exit; }
 cat $T/rows
 [ -f $T/self ] && { read s <$T/self; echo " \$s 52 500 $U /bin/bash hook"; }
@@ -57,4 +60,9 @@ rm -f "$T/factory-runner-reaper.log"
 echo " 10 1 500 $U npm run test" >"$T/rows"
 run
 grep -q 'term=1 kill=0' "$T/factory-runner-reaper.log"
+# any other account: exit 0 before looking at or touching anything
+printf '#!/bin/bash\necho kite\n' >"$T/id"
+rm -f "$T/kill.log" "$T/xcrun.log" "$T/ps.log" "$T/factory-runner-reaper.log"
+HOME=$T PATH="$T:$PATH" bash --noprofile --norc -e -o pipefail "$S" 999999
+for f in kill.log xcrun.log ps.log factory-runner-reaper.log; do [ ! -e "$T/$f" ] || { echo "FAIL other user: $f"; exit 1; }; done
 echo 'mac-orphan-reaper: OK'
