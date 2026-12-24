@@ -35,12 +35,12 @@ cat >"$T/rows" <<L
 L
 printf '#!/bin/bash\nexit 0\n' >"$T/pgrep"
 printf '#!/bin/bash\necho "$@" >>%s/xcrun.log\n' "$T" >"$T/xcrun"
-printf '#!/bin/bash\necho "$@" >>%s/kill.log\n' "$T" >"$T/kill"
+printf '#!/bin/bash\necho "$@" >>%s/kill.log\nexit 1\n' "$T" >"$T/kill"
 printf '#!/bin/bash\nexec /bin/sleep 0.2\n' >"$T/sleep"
 chmod +x "$T/ps" "$T/pgrep" "$T/xcrun" "$T/kill" "$T/sleep"
 run() {
   rm -f "$T/kill.log" "$T/xcrun.log"
-  HOME=$T PATH="$T:$PATH" bash -c 'echo $$ >"$1/self"; exec bash "$2"' _ "$T" "$S"
+  HOME=$T PATH="$T:$PATH" bash -c 'echo $$ >"$1/self"; exec bash --noprofile --norc -e -o pipefail "$2"' _ "$T" "$S"
   got=$(head -1 "$T/kill.log" | tr ' ' '\n' | grep -v TERM | sort -n | tr '\n' ' ')
 }
 run
@@ -51,4 +51,10 @@ echo " 70 1 70 $U /r2/bin/Runner.Worker spawnclient" >>"$T/rows"
 run
 [ "$got" = "10 11 " ] || { echo "FAIL other worker: $got"; exit 1; }
 [ ! -e "$T/xcrun.log" ]
+# every victim dies on TERM: nothing left for KILL, still exit 0 and log
+printf '#!/bin/bash\necho "$@" >>%s/kill.log\n: >%s/rows\n' "$T" "$T" >"$T/kill"
+rm -f "$T/factory-runner-reaper.log"
+echo " 10 1 500 $U npm run test" >"$T/rows"
+run
+grep -q 'term=1 kill=0' "$T/factory-runner-reaper.log"
 echo 'mac-orphan-reaper: OK'

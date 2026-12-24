@@ -1,4 +1,7 @@
 #!/bin/bash
+# The runner calls hooks with `bash -e -o pipefail`; a kill that finds its target already gone must not fail the job.
+set +e
+set +o pipefail
 # Reap job leftovers of this runner user: booted simulators and orphaned (ppid=1) processes. Never fails a job.
 # usage: factory-runner-reap-orphans.sh [pgid]   (pgid override is for tests)
 ME=$(id -un)
@@ -16,7 +19,7 @@ if [ "$OTHER" = 0 ] && pgrep -U "$ME" -x launchd_sim >/dev/null 2>&1; then
   xcrun simctl shutdown all >/dev/null 2>&1 &
   S=$!
   for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 $S 2>/dev/null || break; sleep 1; done
-  kill -KILL $S 2>/dev/null
+  kill -KILL $S 2>/dev/null || true
 fi
 victims() {
   snapshot | awk -v pg="$PG" -v u="$ME" -v self="$$" -v other="$OTHER" '
@@ -39,11 +42,11 @@ V=$(victims)
 [ -n "$V" ] || [ "$SIM" = 1 ] || exit 0
 K=
 if [ -n "$V" ]; then
-  echo $V | xargs kill -TERM 2>/dev/null
-  echo $V | xargs kill -CONT 2>/dev/null # stopped shells only act on TERM once continued
+  echo $V | xargs kill -TERM 2>/dev/null || true
+  echo $V | xargs kill -CONT 2>/dev/null || true # stopped shells only act on TERM once continued
   sleep 3
   K=$(victims)
-  [ -n "$K" ] && echo $K | xargs kill -KILL 2>/dev/null
+  if [ -n "$K" ]; then echo $K | xargs kill -KILL 2>/dev/null || true; fi
 fi
 printf '%s reaped pg=%s sim=%s other=%s term=%s kill=%s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$PG" "$SIM" "$OTHER" "$(echo $V | wc -w | tr -d ' ')" "$(echo $K | wc -w | tr -d ' ')" >> "$HOME/factory-runner-reaper.log" 2>/dev/null
 exit 0
