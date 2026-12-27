@@ -23,6 +23,8 @@
 
 `updateSource`は許可したorigin形式とmain/cleanを要求し、stash/resetを行わない。衝突する未追跡ファイルもgitのff-onlyにより保持する。同期失敗の後も旧/現在のsourceで更新を再開し、`DOTAGENTS_SOURCE_UPDATE_FAILED`がdotagents-source失敗として後段記録へ入る。git子には120秒上限、Bash再起動自体にはこの入口の独自timeout/全更新rollbackは無い。
 
+通常run（`--setup`以外）は製品更新の前に`install.sh --profile official`を呼び、失敗はstep `dotagents-links`として記録して続行し、次の回で再実行する。
+
 updaterは各製品のエラー後も残りの製品・報告へ進む。Claude/Codexはbefore/latest/after/operationを台帳へ運び、最新版不明・downgrade・既に最新・入替失敗・後続版不明を分ける。Caveat更新ownerがfactoryでなければnpm install/initをskip、Throughlineは公開self-update/初回installへ渡し内部出力を解釈しない。MarkItDown/unai/Grok/TypeSafe/Jev/他製品setupの内部受入は各公開契約が所有する。
 
 3CLIのpending record→post-update scan/旧queue flush→final record→同report IDのfinalizeという順序がある。final record失敗・report ID欠測・pending残留・ID不一致で最終送信へ進まない。`report_delivery_deferred`はflushのretained/unreachable/dead/deferred/ack_failedを見て、単なる到達不能だけを工場report手順の失敗記録から外す。updater全体の終了ではreport失敗として残す。HTTP拒否/隔離/ACK失敗を同じ到達不能へ丸めない。

@@ -16,7 +16,10 @@ flowchart TB
   retire --> each[iterate host assets and bin]
   each --> dest{real destination exists?}
   dest -->|yes| skip[SKIP: preserve existing file]
-  dest -->|no / symlink| link[ln -sfn to repository source]
+  dest -->|already links to source| noop[no-op: no unlink / relink]
+  dest -->|no / other symlink| link[ln -sfn to repository source]
+  noop --> installed
+  daily[daily agents-update after source sync] -->|step dotagents-links| args
   skip --> installed[install exit 0 after loop]
   link --> installed
   link -->|command failure| partial[nonzero: earlier links remain]

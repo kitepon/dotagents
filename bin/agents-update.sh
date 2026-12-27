@@ -270,6 +270,15 @@ fi
   codex_before=none; codex_latest=none; codex_operation=failed; codex_after=none; codex_reason=not_observed
   grok_before=none; grok_latest=none; grok_operation=skipped; grok_after=none; grok_reason=optional_missing
   printf '\n=== agents-update start: %s ===\n' "$(date -Iseconds)"
+  # pullで増えた配布物のlinkを作る（--setupは各setupがinstall.shを呼ぶ）。
+  if [[ "$setup_project" -eq 0 ]]; then
+    printf -- '--- dotagents-links ---\n'
+    step_ran dotagents-links
+    if ! "$BASH" "$SCRIPT_DIR/../install.sh" --profile official; then
+      printf 'FAILED: dotagents-links\n'
+      step_failed dotagents-links
+    fi
+  fi
   caveat_update_owner="$(node "$DEPLOYMENT_CONTRACT_HELPER" caveat-update-owner)" || caveat_update_owner=unknown:lookup-failed
   if [[ "$caveat_update_owner" != factory ]]; then
     printf 'SKIPPED: Caveat npm install/init (update owner: %s)\n' "$caveat_update_owner"

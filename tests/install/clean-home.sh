@@ -135,6 +135,7 @@ grep -Fq "FAIL: $OFFICIAL_HOME/.grok/runbooks 不在" <<<"$grok_runbook_missing_
   || fail 'Grok runbooks欠落のFAILが対象pathを名指ししない'
 HOME="$OFFICIAL_HOME" "$ROOT/install.sh" --profile official >/dev/null
 assert_link "$OFFICIAL_HOME/.grok/runbooks" "$ROOT/shared/runbooks"
+! HOME="$OFFICIAL_HOME" "$ROOT/install.sh" --profile official | grep -q '^linked:' || fail '正しいlinkを張り替えた'
 rm "$OFFICIAL_HOME/.cursor/runbooks"
 if cursor_runbook_missing_output="$(verify "$OFFICIAL_HOME" official 2>&1)"; then
   fail 'Cursor runbooks欠落をverifyが見逃した'

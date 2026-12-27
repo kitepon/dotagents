@@ -20,6 +20,7 @@ flowchart TB
   setup --> sched[OS daily / hourly scheduler]
   sched --> update[source sync + product updates]
   sched --> runner[report schedule runner]
+  update --> install
   update --> ledger[toolchain ledger + failure record]
   update --> runner
   contract -.-> scan[public diagnostics projection]
