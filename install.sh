@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Symlink dotagents entries into ~/.claude/{skills,commands}, a selected Codex skill surface, ~/.grok/rules, and ~/.cursor/rules.
-# Idempotent: re-running overwrites existing symlinks but never removes unrelated files.
+# Idempotent: links that already point to this checkout are left alone, other symlinks are overwritten,
+# unrelated files are never removed. Callers: the OS setup entrypoints and the daily bin/agents-update.sh.
 set -euo pipefail
 
 profile=official
@@ -41,6 +42,11 @@ link_one() {
   if [ -e "$dst" ] && [ ! -L "$dst" ]; then
     echo "SKIP (real file exists — 退避しないと本リポ版が使われない): $dst" >&2
     return 0
+  fi
+  # 正しいlinkは張り替えない（稼働中のagentがhookを呼ぶ瞬間にlinkが消える）。
+  if [ -L "$dst" ]; then
+    local target; target="$(readlink "$dst")"
+    [ "${target%/}" != "${src%/}" ] || return 0
   fi
   ln -sfn "$src" "$dst"
   echo "linked: $dst -> $src"

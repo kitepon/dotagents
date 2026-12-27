@@ -11,6 +11,7 @@ sequenceDiagram
   Source->>Source: fetch + ancestor guard + ff-only
   Source-->>Entry: append source result and reopen Bash with result flag
   Note over Entry,Source: setup bypasses self-sync, log/restart failure is separate
+  Entry->>Entry: normal run only: install.sh --profile official, step dotagents-links (failure recorded, continue)
   loop configured products
     Entry->>Product: compare / install / product-owned setup
     Product-->>Entry: exit and public result

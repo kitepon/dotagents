@@ -18,7 +18,7 @@ mkdir -p "$TEST_HOME/system-bin"
 if command -v sw_vers >/dev/null 2>&1; then
   ln -s "$(command -v sw_vers)" "$TEST_HOME/base-bin/sw_vers"
 fi
-for command_path in /bin/date /bin/mkdir /usr/bin/tee "$(command -v readlink)" "$(command -v uname)"; do
+for command_path in /bin/date /bin/mkdir /bin/ln /bin/rm /usr/bin/basename /usr/bin/dirname /usr/bin/tee "$(command -v readlink)" "$(command -v uname)"; do
   [ -x "$command_path" ] || fail "test prerequisite がない: $command_path"
   ln -s "$command_path" "$TEST_HOME/base-bin/${command_path##*/}"
 done
@@ -220,6 +220,8 @@ if ! env -i DOTAGENTS_SOURCE_UPDATED=1 HOME="$TEST_HOME" PATH="$TEST_HOME/base-b
   cat "$TEST_HOME/normal.out" >&2
   fail '正常fixtureのagents-updateが失敗した'
 fi
+[ "$TEST_HOME/.local/bin/factory-relay-http" -ef "$ROOT/bin/factory-relay-http.sh" ] \
+  || fail '通常の定期更新が配布linkを作らない'
 node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).products;for(const id of ["claude-code","codex-cli"]){const r=p[id];if(r.operation_status!=="skipped"||r.reason_code!=="already_current"||r.before_version!==r.after_version)process.exit(1)}' \
   "$TEST_HOME/.local/state/agents-update/toolchain-ledger.json" || fail '最新のClaude Code・Codexをalready_currentとして台帳へ保存しない'
 
