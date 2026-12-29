@@ -119,19 +119,8 @@ test-lattice-cutover: ## Lattice wire v4 cutover inventoryの固定blob・GFM抽
 
 # 共有の macOS runner は1枠なので、Mac では macOS 固有の試験だけを走らせる（kitepon/testgate docs/ci-template.md）。
 # Mac で全ゲートを回す時は PRODUCT_CI_MACOS_FULL=1。
-MACOS_CI_TESTS := \
-	tests/install/mac-orphan-reaper.sh \
-	tests/install/mac-runner-apply.sh \
-	tests/install/mac-runner-umask.sh \
-	tests/install/setup-macos-factory.sh \
-	tests/install/clean-home.sh \
-	tests/factory-core/smoke.sh \
-	tests/hooks/smoke.sh \
-	tests/hooks/cursor-smoke.sh \
-	tests/hooks/grok-smoke.sh \
-	tests/factory-node-runtime/node-runtime.test.mjs \
-	tests/factory-reporter/runner-scaler.test.mjs \
-	tests/factory-reporter/runtime-context.test.mjs
+# 一覧の正本は .testgate-mac.json（CI の受付が同じ file を検査する）。
+MACOS_CI_TESTS := $(shell node -p "require('./.testgate-mac.json').tests.join(' ')")
 
 ci-macos: $(addprefix macos-ci/,$(MACOS_CI_TESTS)) ## macOS 固有の試験だけ
 

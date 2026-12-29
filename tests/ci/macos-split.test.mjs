@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
 
@@ -19,8 +19,9 @@ const FULL_ONLY = ["tests/install/onepassword.test.py", "tests/install/setup-lin
 test("Mac の ci は実在する macOS 固有の試験だけを流す", () => {
   const output = expand("Darwin", "");
   const paths = output.match(/tests\/\S+\.(?:sh|mjs)/gu) ?? [];
-  assert.equal(new Set(paths).size, 12);
-  assert.equal(paths.length, 12);
+  const manifest = JSON.parse(readFileSync(resolve(ROOT, ".testgate-mac.json"), "utf8"));
+  assert.ok(manifest.tests.length > 0);
+  assert.deepEqual(paths.toSorted(), manifest.tests.toSorted());
   for (const path of paths) assert.ok(existsSync(resolve(ROOT, path)), path);
   for (const only of FULL_ONLY) assert.ok(!output.includes(only), only);
 });

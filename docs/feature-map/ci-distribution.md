@@ -9,12 +9,13 @@
 | 窓口・実関数 | 入力と所有する処理 | 拒否・取消・不明・保持 |
 | --- | --- | --- |
 | `.github/workflows/ci.yml` | main push/PR、月曜03:30 JSTの週次、手動environment/base/`macos_full`入力。`macos_full`はfull-commandの`PRODUCT_CI_MACOS_FULL`（1/0）へだけ渡る。contents:read、workflow/refまたはPR番号でconcurrencyを分けreusableへcommandを渡す | cancel-in-progressはPR eventだけ。手動実行は単一環境も選択可能。このsourceはjob停止/再起動/Host変更の許可ではない |
+| `ci.yml:ownership` | ubuntu-latest。kitepon/testgate固定SHAを取得し`check-mac-scope --workflows-only`。`classify`の受付を外す変更やgateの無い`macos-native` jobを拒否 | 取得失敗・違反はjob失敗。`main`の必須check |
 | `scripts/dotagents-ci-plan.mjs:comparisonBase/resolveCommit/createPlan` | PR=BASE_SHA、push=BEFORE_SHA、dispatch/tag=明示DISPATCH_BASE。commit解決/HEADより前のancestorを確認。scheduleだけ現在SHAを解決し全環境 | base欠測/zero/同一/非ancestor/未取得/未知eventは明示失敗。HEADやorigin/mainを推測baseにしない。diffはno-renames/name-only/NUL区切り |
 | 同`classifyPaths/fullPlan/requestedEnvironments` | pathをdedup/sort。`.md`/`.mdc`のみはproductChange:false/Linux。host固有はLinux+該当host、共通/未分類/空差分は3OS。dispatch/tagは明示環境、scheduleは3OS | `.mmd`/`.svg`はMarkdown-onlyに入らない。今回の図差分も将来CIでは全環境選択になる。分類を軽くするため拡張子やpolicyを変えない |
 | 同`writeGithubOutputs/main(plan)` | GitHub outputへproduct_change/comparison_base/environments JSONをappendし、理由をstdoutへ返す | output path欠測/書込・Git例外はstderr/exit2。途中outputだけで分類成功にしない。library exportsは環境列挙/分類/結果照合だけ |
-| `factory-full-ci.yml:classify` | Linux labelでfetch-depth:0、5分上限。plan→文書だけなら依存導入とdocumentation-command | dependency/文書gate失敗もclassify failure。文書だけのfull skipはここで選択理由が成立した時だけ |
-| 同`full` | 選択環境matrix、fail-fast:false、30分上限。checkout→availableParallelismをFACTORY_CI_JOBSへ→依存導入→同full-command | Windowsは固定Git Bash path。失敗した1環境のため他環境の結果を打ち切らない。job timeout/cancelを成功へ変換しない |
-| 同`gate`→`verifyResults/main(verify)` | always()/Linux/5分。classify successかつproduct=true/full success、またはproduct=false/full skippedだけ成功 | 未知/欠落出力、分類失敗、選択済みfullのskip/cancel/failureを拒否してexit2。matrix全体のjob resultを受け、任意の一成功を全OS成功へ一般化しない |
+| `factory-full-ci.yml:classify` | Linux labelでfetch-depth:0、5分上限。plan→macOSを計画した製品変更なら`.testgate-mac.json`を`check-mac-scope`で検査→文書だけなら依存導入とdocumentation-command | dependency/文書gate失敗もclassify failure。文書だけのfull skipはここで選択理由が成立した時だけ |
+| 同`linux`/`windows`/`macos` | 計画した環境だけ起動、各30分上限、stepsはYAML anchorで共有。`windows`は`classify`だけを待つ。`macos`は`linux`成功後（Linuxを計画しない手動実行はskipを許す）。checkout→availableParallelismをFACTORY_CI_JOBSへ→依存導入→同full-command | Windowsは固定Git Bash path。失敗した1環境のため他環境の結果を打ち切らない。job timeout/cancelを成功へ変換しない |
+| 同`gate`→`verifyResults/main(verify)` | always()/Linux/5分。`aggregateFull`が計画した環境=success・計画外=skippedならfull success、全skippedならskipped。classify successかつproduct=true/full success、またはproduct=false/full skippedだけ成功 | 未知/欠落出力、分類失敗、選択済みfullのskip/cancel/failureを拒否してexit2。matrix全体のjob resultを受け、任意の一成功を全OS成功へ一般化しない |
 
 Workflowに公開、release upload、実Host setup、独自のjob取消cleanup stepは無い。GitHubのjob状態と製品テストの完了は別で、途中実行のtemp/子processが全て回収されたとsourceからは保証しない。factory runnerのhost label指定を実online/空き/組織repo access成立へ読み替えない。
 
@@ -34,7 +35,7 @@ full-commandは道具の版表示後`make --jobs="$FACTORY_CI_JOBS" ci`。Make�
 | `test-oracle/test-factory-core` | 互換Oracle wrapper、工場互換入口/退役接点のshell smoke |
 | `test-factory-reporter/test-factory-scan/test-factory-wire` | reporter/scanの各.test.mjs glob、wire-v* fixture。新reader testも既globへ接続済み |
 | `test-lattice-cutover` | inventory/wire-v4 fixtureと`lattice-todo-inventory --verify-cutover`。Lattice製品内部へTODOを書き込まない |
-| `ci-macos` | `MACOS_CI_TESTS`のfileを1本ずつ独立targetで実行（install/runner/hook/Node runtime）。定期更新の通し試験`tests/update/cron-env.sh`は実行に約2分かかりOS固有の試験ではないので含めない（Macでは`macos_full`の時だけ）。`tests/ci/macos-split.test.mjs`が実在と、Linux/Windows/全件指定が全gateのままであることを確認 |
+| `ci-macos` | `.testgate-mac.json`の`tests`を1本ずつ独立targetで実行（install/runner/hook/Node runtime）。定期更新の通し試験`tests/update/cron-env.sh`は実行に約2分かかりOS固有の試験ではないので含めない（Macでは`macos_full`の時だけ）。`tests/ci/macos-split.test.mjs`が実在と、Linux/Windows/全件指定が全gateのままであることを確認 |
 
 `ci`は上のOS分岐で選んだtarget（`ci-macos`以外の全targetがLinux/Windows）、documentation-commandはlint-md/current-docs/constitution/skillsとtest-constitution/current-docsだけ。Makefileで列挙/選択された範囲と、repoに存在する全fixtureは同義ではない。OS skipやsource-only検査を実OS導入成功へ格上げしない。全fixture本文と未接続fileの確認は[残り索引](scope-review.md)を参照する。
 

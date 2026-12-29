@@ -53,6 +53,15 @@ jobs:
           DISPATCH_BASE: ${{ inputs.comparison_base }}
           REQUESTED_ENVIRONMENT: ${{ inputs.environment }}
         run: node scripts/dotagents-ci-plan.mjs plan
+      - name: mac scope intake check
+        if: steps.changes.outputs.product_change == 'true' && contains(steps.changes.outputs.environments, 'macos-native')
+        shell: bash
+        run: |
+          rm -rf "${{ runner.temp }}/testgate"
+          git init -q "${{ runner.temp }}/testgate"
+          git -C "${{ runner.temp }}/testgate" fetch -q --depth 1 https://github.com/kitepon/testgate.git 112c18568e6e62f8d1cdf4405dbaadb6d2b1d93e
+          git -C "${{ runner.temp }}/testgate" checkout -q FETCH_HEAD
+          node "${{ runner.temp }}/testgate/bin/testgate.mjs" check-mac-scope --cwd .
       - name: documentation dependency install
         if: steps.changes.outputs.product_change == 'false' && inputs.dependency-command != ''
         shell: bash
@@ -67,42 +76,38 @@ jobs:
         run: |
           printf 'Markdown-only change: product full CI is not required.\n'
 
-  full:
+  linux:
     needs: classify
-    if: needs.classify.outputs.product_change == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        environment: ${{ fromJSON(needs.classify.outputs.environments) }}
+    if: needs.classify.outputs.product_change == 'true' && contains(fromJSON(needs.classify.outputs.environments), 'linux-workstation')
     timeout-minutes: 30
-    runs-on: [self-hosted, factory, "${{ matrix.environment }}"]
-    steps:
+    runs-on: [self-hosted, factory, linux-workstation]
+    steps: &full-steps
       - name: checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - name: logical CPU parallelism
-        if: matrix.environment != 'windows-native'
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           jobs=$(node -p "require('node:os').availableParallelism()")
           printf 'FACTORY_CI_JOBS=%s\n' "$jobs" >> "$GITHUB_ENV"
       - name: logical CPU parallelism
-        if: matrix.environment == 'windows-native'
+        if: runner.os == 'Windows'
         shell: C:\Progra~1\Git\bin\bash.exe --noprofile --norc -e -o pipefail {0}
         run: |
           jobs=$(node -p "require('node:os').availableParallelism()")
           printf 'FACTORY_CI_JOBS=%s\n' "$jobs" >> "$GITHUB_ENV"
       - name: dependency install
-        if: inputs.dependency-command != '' && matrix.environment != 'windows-native'
+        if: inputs.dependency-command != '' && runner.os != 'Windows'
         shell: bash
         run: ${{ inputs.dependency-command }}
       - name: dependency install
-        if: inputs.dependency-command != '' && matrix.environment == 'windows-native'
+        if: inputs.dependency-command != '' && runner.os == 'Windows'
         shell: C:\Progra~1\Git\bin\bash.exe --noprofile --norc -e -o pipefail {0}
         run: ${{ inputs.dependency-command }}
       - name: affected unit tests via testgate (v0.3.37)
-        if: github.event_name == 'pull_request' && matrix.environment == 'linux-workstation'
+        if: github.event_name == 'pull_request' && runner.os == 'Linux'
         shell: bash
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -115,16 +120,37 @@ jobs:
           node "${{ runner.temp }}/testgate/bin/testgate.mjs" run --base "origin/$BASE_REF" -- node --test --test-concurrency=1 'tests/**/*.test.mjs'
           tail -n 1 "${XDG_STATE_HOME:-$HOME/.local/state}/testgate/log.jsonl" || true
       - name: product full test
-        if: matrix.environment != 'windows-native'
+        if: runner.os != 'Windows'
         shell: bash
         run: ${{ inputs.full-command }}
       - name: product full test
-        if: matrix.environment == 'windows-native'
+        if: runner.os == 'Windows'
         shell: C:\Progra~1\Git\bin\bash.exe --noprofile --norc -e -o pipefail {0}
         run: ${{ inputs.full-command }}
 
+  windows:
+    needs: classify
+    if: needs.classify.outputs.product_change == 'true' && contains(fromJSON(needs.classify.outputs.environments), 'windows-native')
+    timeout-minutes: 30
+    runs-on: [self-hosted, factory, windows-native]
+    steps: *full-steps
+
+  # 共有の macOS runner は1枠なので、Linux が落ちた回は Mac を使わない。
+  macos:
+    needs: [classify, linux]
+    if: >-
+      !cancelled() &&
+      needs.classify.result == 'success' &&
+      needs.classify.outputs.product_change == 'true' &&
+      contains(fromJSON(needs.classify.outputs.environments), 'macos-native') &&
+      (needs.linux.result == 'success' ||
+      (needs.linux.result == 'skipped' && !contains(fromJSON(needs.classify.outputs.environments), 'linux-workstation')))
+    timeout-minutes: 30
+    runs-on: [self-hosted, factory, macos-native]
+    steps: *full-steps
+
   gate:
-    needs: [classify, full]
+    needs: [classify, linux, windows, macos]
     if: always()
     runs-on: [self-hosted, factory, linux-workstation]
     timeout-minutes: 5
@@ -135,6 +161,9 @@ jobs:
         shell: bash
         env:
           CLASSIFY_RESULT: ${{ needs.classify.result }}
-          FULL_RESULT: ${{ needs.full.result }}
+          ENVIRONMENTS: ${{ needs.classify.outputs.environments }}
+          LINUX_RESULT: ${{ needs.linux.result }}
+          WINDOWS_RESULT: ${{ needs.windows.result }}
+          MACOS_RESULT: ${{ needs.macos.result }}
           PRODUCT_CHANGE: ${{ needs.classify.outputs.product_change }}
         run: node scripts/dotagents-ci-plan.mjs verify

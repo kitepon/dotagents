@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "mode": "narrowed",
+  "tests": [
+    "tests/install/mac-orphan-reaper.sh",
+    "tests/install/mac-runner-apply.sh",
+    "tests/install/mac-runner-umask.sh",
+    "tests/install/setup-macos-factory.sh",
+    "tests/install/clean-home.sh",
+    "tests/factory-core/smoke.sh",
+    "tests/hooks/smoke.sh",
+    "tests/hooks/cursor-smoke.sh",
+    "tests/hooks/grok-smoke.sh",
+    "tests/factory-node-runtime/node-runtime.test.mjs",
+    "tests/factory-reporter/runner-scaler.test.mjs",
+    "tests/factory-reporter/runtime-context.test.mjs"
+  ]
+}
