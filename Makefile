@@ -20,7 +20,7 @@ endif
 endif
 
 # Make owns the CPU budget; nested Node suites must not multiply it per gate.
-.PHONY: lint lint-sh lint-py lint-js lint-md lint-constitution lint-current-docs lint-skills lint-hooks test-constitution test-current-docs test-pick-model test-ci-plan test-install test-update test-core-authority test-oracle test-factory-core test-factory-reporter test-factory-scan test-factory-wire test-lattice-cutover ci help
+.PHONY: lint lint-sh lint-py lint-js lint-md lint-constitution lint-current-docs lint-skills lint-hooks test-constitution test-current-docs test-pick-model test-ci-plan test-install test-update test-core-authority test-oracle test-factory-core test-factory-reporter test-factory-scan test-factory-wire test-lattice-cutover ci ci-macos help
 
 lint: lint-sh lint-py lint-js lint-md lint-constitution lint-current-docs lint-skills lint-hooks ## 静的 lint + skill/hook smoke
 
@@ -117,7 +117,40 @@ test-lattice-cutover: ## Lattice wire v4 cutover inventoryの固定blob・GFM抽
 	node --test --test-concurrency=1 tests/lattice-cutover/*.test.mjs
 	node bin/lattice-todo-inventory.mjs --verify-cutover
 
-ci: lint test-constitution test-current-docs test-pick-model test-ci-plan test-install test-update test-core-authority test-oracle test-factory-core test-factory-reporter test-factory-scan test-factory-wire test-lattice-cutover ## ローカル/CI 共通の全ゲート
+# 共有の macOS runner は1枠なので、Mac では macOS 固有の試験だけを走らせる（kitepon/testgate docs/ci-template.md）。
+# Mac で全ゲートを回す時は PRODUCT_CI_MACOS_FULL=1。
+MACOS_CI_TESTS := \
+	tests/install/mac-orphan-reaper.sh \
+	tests/install/mac-runner-apply.sh \
+	tests/install/mac-runner-umask.sh \
+	tests/install/setup-macos-factory.sh \
+	tests/install/clean-home.sh \
+	tests/factory-core/smoke.sh \
+	tests/hooks/smoke.sh \
+	tests/hooks/cursor-smoke.sh \
+	tests/hooks/grok-smoke.sh \
+	tests/update/cron-env.sh \
+	tests/factory-node-runtime/node-runtime.test.mjs \
+	tests/factory-reporter/runner-scaler.test.mjs \
+	tests/factory-reporter/runtime-context.test.mjs
+
+ci-macos: $(addprefix macos-ci/,$(MACOS_CI_TESTS)) ## macOS 固有の試験だけ
+
+macos-ci/%.sh:
+	bash $*.sh
+
+macos-ci/%.mjs:
+	node --test --test-concurrency=1 $*.mjs
+
+UNAME_S ?= $(shell uname -s)
+CI_GATES := lint test-constitution test-current-docs test-pick-model test-ci-plan test-install test-update test-core-authority test-oracle test-factory-core test-factory-reporter test-factory-scan test-factory-wire test-lattice-cutover
+ifeq ($(strip $(UNAME_S)),Darwin)
+ifneq ($(strip $(PRODUCT_CI_MACOS_FULL)),1)
+CI_GATES := ci-macos
+endif
+endif
+
+ci: $(CI_GATES) ## ローカル/CI 共通のゲート（Mac は macOS 固有だけ）
 
 help: ## タスク一覧
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \

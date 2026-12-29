@@ -1,5 +1,5 @@
 flowchart TB
-  event[Push / PR / weekly / manual] --> caller[Product-owned ci.yml / read-only permissions]
+  event[Push / PR / weekly / manual with macos_full] --> caller[Product-owned ci.yml / read-only permissions]
   caller --> classify[Reusable classify job / Linux]
   classify --> base[Resolve exact comparison commit / ancestry or schedule SHA]
   base -- missing zero equal nonancestor --> fail[Classify job failure / final gate rejects]
@@ -10,7 +10,10 @@ flowchart TB
   docs -- success --> skip[Product full explicitly skipped]
   docs -- dependency or document check failed --> fail
   matrix --> deps[Per-OS checkout / logical CPU budget / dependencies]
-  deps --> gates[make ci / all related targets / Node file concurrency 1]
+  deps --> os{make ci: Darwin and PRODUCT_CI_MACOS_FULL not 1?}
+  os -- no: Linux, Windows, full Mac --> gates[all related targets / Node file concurrency 1]
+  os -- yes --> macgates[ci-macos / macOS-specific tests only]
+  macgates --> results
   deps -- failed --> results
   gates --> results[Aggregate full success / failure / cancel / timeout]
   skip --> final[Always gate / verifyResults]

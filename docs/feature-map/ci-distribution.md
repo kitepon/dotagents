@@ -8,7 +8,7 @@
 
 | 窓口・実関数 | 入力と所有する処理 | 拒否・取消・不明・保持 |
 | --- | --- | --- |
-| `.github/workflows/ci.yml` | main push/PR、月曜03:30 JSTの週次、手動environment/base入力。contents:read、workflow/refまたはPR番号でconcurrencyを分けreusableへcommandを渡す | cancel-in-progressはPR eventだけ。手動実行は単一環境も選択可能。このsourceはjob停止/再起動/Host変更の許可ではない |
+| `.github/workflows/ci.yml` | main push/PR、月曜03:30 JSTの週次、手動environment/base/`macos_full`入力。`macos_full`はfull-commandの`PRODUCT_CI_MACOS_FULL`（1/0）へだけ渡る。contents:read、workflow/refまたはPR番号でconcurrencyを分けreusableへcommandを渡す | cancel-in-progressはPR eventだけ。手動実行は単一環境も選択可能。このsourceはjob停止/再起動/Host変更の許可ではない |
 | `scripts/dotagents-ci-plan.mjs:comparisonBase/resolveCommit/createPlan` | PR=BASE_SHA、push=BEFORE_SHA、dispatch/tag=明示DISPATCH_BASE。commit解決/HEADより前のancestorを確認。scheduleだけ現在SHAを解決し全環境 | base欠測/zero/同一/非ancestor/未取得/未知eventは明示失敗。HEADやorigin/mainを推測baseにしない。diffはno-renames/name-only/NUL区切り |
 | 同`classifyPaths/fullPlan/requestedEnvironments` | pathをdedup/sort。`.md`/`.mdc`のみはproductChange:false/Linux。host固有はLinux+該当host、共通/未分類/空差分は3OS。dispatch/tagは明示環境、scheduleは3OS | `.mmd`/`.svg`はMarkdown-onlyに入らない。今回の図差分も将来CIでは全環境選択になる。分類を軽くするため拡張子やpolicyを変えない |
 | 同`writeGithubOutputs/main(plan)` | GitHub outputへproduct_change/comparison_base/environments JSONをappendし、理由をstdoutへ返す | output path欠測/書込・Git例外はstderr/exit2。途中outputだけで分類成功にしない。library exportsは環境列挙/分類/結果照合だけ |
@@ -20,7 +20,7 @@ Workflowに公開、release upload、実Host setup、独自のjob取消cleanup s
 
 ## Makefileのgateと実ファイル
 
-full-commandは道具の版表示後`make --jobs="$FACTORY_CI_JOBS" ci`。Makeが外側CPU予算を所有し、Node testは各gateで`--test-concurrency=1`。独立gateの並列とtest file内部の並列は別であり、論理CPU数を固定値にしない。PythonはWindowsのpythonまたはtomllibを持つPOSIX候補を選択し、PWDはexportしない。
+full-commandは道具の版表示後`make --jobs="$FACTORY_CI_JOBS" ci`。Makeが外側CPU予算を所有し、Node testは各gateで`--test-concurrency=1`。`ci`のgateは`UNAME_S`で決まる。`Darwin`で`PRODUCT_CI_MACOS_FULL`が1でない時は`ci-macos`だけ、Linux・Windows・全件指定のMacは全gate。共有macOS runnerが1枠であることへの対応で、共通コードの変更でもMacは広げない。独立gateの並列とtest file内部の並列は別であり、論理CPU数を固定値にしない。PythonはWindowsのpythonまたはtomllibを持つPOSIX候補を選択し、PWDはexportしない。
 
 | target | 呼出し先・契約 |
 | --- | --- |
@@ -34,8 +34,9 @@ full-commandは道具の版表示後`make --jobs="$FACTORY_CI_JOBS" ci`。Make�
 | `test-oracle/test-factory-core` | 互換Oracle wrapper、工場互換入口/退役接点のshell smoke |
 | `test-factory-reporter/test-factory-scan/test-factory-wire` | reporter/scanの各.test.mjs glob、wire-v* fixture。新reader testも既globへ接続済み |
 | `test-lattice-cutover` | inventory/wire-v4 fixtureと`lattice-todo-inventory --verify-cutover`。Lattice製品内部へTODOを書き込まない |
+| `ci-macos` | `MACOS_CI_TESTS`のfileを1本ずつ独立targetで実行（install/runner/hook/cron/Node runtime）。`tests/ci/macos-split.test.mjs`が実在と、Linux/Windows/全件指定が全gateのままであることを確認 |
 
-`ci`は全target、documentation-commandはlint-md/current-docs/constitution/skillsとtest-constitution/current-docsだけ。Makefileで列挙/選択された範囲と、repoに存在する全fixtureは同義ではない。OS skipやsource-only検査を実OS導入成功へ格上げしない。全fixture本文と未接続fileの確認は[残り索引](scope-review.md)を参照する。
+`ci`は上のOS分岐で選んだtarget（`ci-macos`以外の全targetがLinux/Windows）、documentation-commandはlint-md/current-docs/constitution/skillsとtest-constitution/current-docsだけ。Makefileで列挙/選択された範囲と、repoに存在する全fixtureは同義ではない。OS skipやsource-only検査を実OS導入成功へ格上げしない。全fixture本文と未接続fileの確認は[残り索引](scope-review.md)を参照する。
 
 ## 文書生成・local link検査の実体
 
