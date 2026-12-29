@@ -34,7 +34,7 @@ full-commandは道具の版表示後`make --jobs="$FACTORY_CI_JOBS" ci`。Make�
 | `test-oracle/test-factory-core` | 互換Oracle wrapper、工場互換入口/退役接点のshell smoke |
 | `test-factory-reporter/test-factory-scan/test-factory-wire` | reporter/scanの各.test.mjs glob、wire-v* fixture。新reader testも既globへ接続済み |
 | `test-lattice-cutover` | inventory/wire-v4 fixtureと`lattice-todo-inventory --verify-cutover`。Lattice製品内部へTODOを書き込まない |
-| `ci-macos` | `MACOS_CI_TESTS`のfileを1本ずつ独立targetで実行（install/runner/hook/cron/Node runtime）。`tests/ci/macos-split.test.mjs`が実在と、Linux/Windows/全件指定が全gateのままであることを確認 |
+| `ci-macos` | `MACOS_CI_TESTS`のfileを1本ずつ独立targetで実行（install/runner/hook/Node runtime）。定期更新の通し試験`tests/update/cron-env.sh`は実行に約2分かかりOS固有の試験ではないので含めない（Macでは`macos_full`の時だけ）。`tests/ci/macos-split.test.mjs`が実在と、Linux/Windows/全件指定が全gateのままであることを確認 |
 
 `ci`は上のOS分岐で選んだtarget（`ci-macos`以外の全targetがLinux/Windows）、documentation-commandはlint-md/current-docs/constitution/skillsとtest-constitution/current-docsだけ。Makefileで列挙/選択された範囲と、repoに存在する全fixtureは同義ではない。OS skipやsource-only検査を実OS導入成功へ格上げしない。全fixture本文と未接続fileの確認は[残り索引](scope-review.md)を参照する。
 

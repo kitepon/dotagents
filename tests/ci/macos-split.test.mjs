@@ -19,8 +19,8 @@ const FULL_ONLY = ["tests/install/onepassword.test.py", "tests/install/setup-lin
 test("Mac の ci は実在する macOS 固有の試験だけを流す", () => {
   const output = expand("Darwin", "");
   const paths = output.match(/tests\/\S+\.(?:sh|mjs)/gu) ?? [];
-  assert.equal(new Set(paths).size, 13);
-  assert.equal(paths.length, 13);
+  assert.equal(new Set(paths).size, 12);
+  assert.equal(paths.length, 12);
   for (const path of paths) assert.ok(existsSync(resolve(ROOT, path)), path);
   for (const only of FULL_ONLY) assert.ok(!output.includes(only), only);
 });

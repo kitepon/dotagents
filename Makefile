@@ -129,7 +129,6 @@ MACOS_CI_TESTS := \
 	tests/hooks/smoke.sh \
 	tests/hooks/cursor-smoke.sh \
 	tests/hooks/grok-smoke.sh \
-	tests/update/cron-env.sh \
 	tests/factory-node-runtime/node-runtime.test.mjs \
 	tests/factory-reporter/runner-scaler.test.mjs \
 	tests/factory-reporter/runtime-context.test.mjs
