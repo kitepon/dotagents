@@ -71,6 +71,14 @@ export function classifyPaths(paths) {
   });
 }
 
+// OS ごとの job の結果を一つにする。計画した OS は success、計画外は skipped だけを成功にする。
+export function aggregateFull(environments, results) {
+  if (Object.values(results).every((result) => result === "skipped")) return "skipped";
+  const matched = ALL_ENVIRONMENTS.every((environment) =>
+    results[environment] === (environments.includes(environment) ? "success" : "skipped"));
+  return matched ? "success" : "failure";
+}
+
 export function verifyResults({ classifyResult, fullResult, productChange }) {
   if (classifyResult !== "success") {
     throw new Error(`変更分類jobが成功していません: ${classifyResult || "結果なし"}`);
@@ -190,7 +198,11 @@ function main() {
   if (mode === "verify") {
     verifyResults({
       classifyResult: process.env.CLASSIFY_RESULT,
-      fullResult: process.env.FULL_RESULT,
+      fullResult: aggregateFull(JSON.parse(process.env.ENVIRONMENTS || "[]"), {
+        "linux-workstation": process.env.LINUX_RESULT,
+        "windows-native": process.env.WINDOWS_RESULT,
+        "macos-native": process.env.MACOS_RESULT,
+      }),
       productChange: process.env.PRODUCT_CHANGE,
     });
     process.stdout.write("CI result: 選択計画と実行結果が一致しました\n");

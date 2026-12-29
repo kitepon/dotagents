@@ -1,12 +1,15 @@
 flowchart TB
   event[Push / PR / weekly / manual with macos_full] --> caller[Product-owned ci.yml / read-only permissions]
+  caller --> ownership[ownership job / check-mac-scope --workflows-only / required check]
   caller --> classify[Reusable classify job / Linux]
   classify --> base[Resolve exact comparison commit / ancestry or schedule SHA]
   base -- missing zero equal nonancestor --> fail[Classify job failure / final gate rejects]
   base --> paths[Sorted deduplicated changed paths]
   paths --> selection{Markdown-only?}
   selection -- yes --> docs[Dependency install / document and constitution skill gates]
-  selection -- no --> matrix[Selected OS matrix / shared or unknown means three OS]
+  selection -- no --> intake{macOS planned: check-mac-scope on .testgate-mac.json}
+  intake -- rejected --> fail
+  intake -- pass or not planned --> matrix[Planned linux / windows jobs; macos after linux success or when linux not planned]
   docs -- success --> skip[Product full explicitly skipped]
   docs -- dependency or document check failed --> fail
   matrix --> deps[Per-OS checkout / logical CPU budget / dependencies]
@@ -15,7 +18,7 @@ flowchart TB
   os -- yes --> macgates[ci-macos / macOS-specific tests only]
   macgates --> results
   deps -- failed --> results
-  gates --> results[Aggregate full success / failure / cancel / timeout]
+  gates --> results[Aggregate linux / windows / macos success / failure / cancel / timeout]
   skip --> final[Always gate / verifyResults]
   results --> final
   fail --> final

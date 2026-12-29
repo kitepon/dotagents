@@ -8,6 +8,7 @@ import test from "node:test";
 import {
   ALL_ENVIRONMENTS,
   PUSH_ENVIRONMENTS,
+  aggregateFull,
   classifyPaths,
   verifyResults,
 } from "../../scripts/dotagents-ci-plan.mjs";
@@ -115,6 +116,18 @@ test("結果判定は選択されたfullの成功と文書時の明示skipだけ
     fullResult: "skipped",
     productChange: "false",
   }));
+});
+
+test("OSごとの結果は計画した環境がsuccess、計画外がskippedの時だけsuccessにする", () => {
+  const planned = ["linux-workstation", "macos-native"];
+  const results = (linux, windows, macos) => ({
+    "linux-workstation": linux, "windows-native": windows, "macos-native": macos,
+  });
+  assert.equal(aggregateFull(planned, results("success", "skipped", "success")), "success");
+  assert.equal(aggregateFull(planned, results("success", "skipped", "skipped")), "failure");
+  assert.equal(aggregateFull(planned, results("failure", "skipped", "skipped")), "failure");
+  assert.equal(aggregateFull(planned, results("success", "cancelled", "success")), "failure");
+  assert.equal(aggregateFull(planned, results("skipped", "skipped", "skipped")), "skipped");
 });
 
 test("結果判定は分類失敗と理由不明skipを拒否する", () => {
