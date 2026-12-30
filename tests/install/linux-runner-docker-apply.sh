@@ -19,7 +19,7 @@ run_case() { # name; env: installed, nocandidate, no_binfmt_pkg, launcher_io
   local name="$1" calls="$fixture/$1.calls"
   : >"$calls"
   (
-    HELPER="$ROOT/bin/factory-runner-docker.mjs"
+    HELPER="$ROOT/bin/factory-runner-docker.mjs" arm64="${arm64:-1}"
     PATH="$fixture/bin:$PATH"
     dpkg_ok() { [[ " $installed " == *" $1 "* ]]; }
     dpkg-query() { printf '5:29.0.0-1\n'; }
@@ -63,6 +63,8 @@ installed='docker.io uidmap slirp4netns rootlesskit docker-buildx-plugin' no_bin
 # docker-ce keeps its path: extras pinned to the Engine's version.
 installed='docker-ce uidmap slirp4netns qemu-user-static' expect_install ce 'docker-ce-rootless-extras=5:29.0.0-1'
 grep -Fxq "engine=docker-ce launcher=$fixture/ce" "$fixture/ce.calls"
+# fox-linux never runs arm64 jobs: no qemu package is asked for.
+arm64=0 installed='docker-ce uidmap slirp4netns' expect_install ce-fox 'docker-ce-rootless-extras=5:29.0.0-1'
 # Missing pieces are named before any change; the index is refreshed once, then the second look is final.
 installed='docker.io uidmap' nocandidate='docker-buildx' expect_fail io-nobuildx 'docker-buildx'
 [ "$(grep -c 'apt-get update' "$fixture/io-nobuildx.calls")" -eq 1 ]
@@ -114,7 +116,7 @@ rm_line="$(grep -n '50-cgroupfs.conf' "$fixture/unit_calls" | head -1 | cut -d: 
 [ "$rm_line" -lt "$reload_line" ] || { echo 'FAIL: drop-inを消す前にdaemon-reloadした' >&2; exit 1; }
 (
   calls="$fixture/rollback_calls"; : >"$calls"
-  mode=rollback HELPER=x UNITS=/etc/systemd/system SERVICE=factory-runner-dockerd.service ARM64_CONF=/nonexistent ROOTLESSKIT_PROFILE=/nonexistent MARK=m purge=0 RUNNER_USER=factory-runner RUNNER_HOME=/home/factory-runner roots=(/nonexistent-root)
+  rendered=0 mode=rollback HELPER=x UNITS=/etc/systemd/system SERVICE=factory-runner-dockerd.service ARM64_CONF=/nonexistent ROOTLESSKIT_PROFILE=/nonexistent MARK=m purge=0 RUNNER_USER=factory-runner RUNNER_HOME=/home/factory-runner roots=(/nonexistent-root)
   sudo() { printf 'sudo %s\n' "$*" >>"$calls"; }
   runner() { :; }
   recycle_listeners() { :; }
@@ -126,7 +128,7 @@ grep -Fq '(DOCKER_HOST|HOME)=' "$fixture/rollback_calls" || { echo 'FAIL: rollba
 if grep -Fq 'nonexistent-root/home' "$fixture/rollback_calls"; then echo 'FAIL: --purgeなしでroot別HOMEを消した' >&2; exit 1; fi
 (
   calls="$fixture/purge_calls"; : >"$calls"
-  mode=rollback HELPER=x UNITS=/etc/systemd/system SERVICE=factory-runner-dockerd.service ARM64_CONF=/nonexistent ROOTLESSKIT_PROFILE=/nonexistent MARK=m purge=1 RUNNER_USER=factory-runner RUNNER_HOME=/home/factory-runner roots=(/nonexistent-root)
+  rendered=0 mode=rollback HELPER=x UNITS=/etc/systemd/system SERVICE=factory-runner-dockerd.service ARM64_CONF=/nonexistent ROOTLESSKIT_PROFILE=/nonexistent MARK=m purge=1 RUNNER_USER=factory-runner RUNNER_HOME=/home/factory-runner roots=(/nonexistent-root)
   sudo() { printf 'sudo %s\n' "$*" >>"$calls"; }
   runner() { :; }
   recycle_listeners() { :; }

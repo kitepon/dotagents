@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Rabbit host apply (run by the host owner as the existing operator with sudo): rootless Docker owned by factory-runner (for the
+# Linux seat host apply (run by the host owner with sudo: the operator on linux-workstation, root inside the distro on
+# fox-linux; the seat comes from the first pool root's registration): rootless Docker owned by factory-runner (for the
 # installed Engine, docker-ce or Ubuntu's docker.io; the Engine itself is never replaced),
-# host arm64 binfmt with the F flag, DOCKER_HOST in every pool root's .env. Contract: docs/feature-map/runner-capacity.md
+# host arm64 binfmt with the F flag (linux-workstation only), DOCKER_HOST in every pool root's .env. Contract: docs/feature-map/runner-capacity.md
 # ("Rootless Docker"). It never adds factory-runner to a group and never edits the runner/scaler unit.
 # Idempotent. Exit 3 = a Runner.Worker is running: nothing was changed (or the listeners were not recycled); rerun when idle.
 #   bin/linux-factory-runner-docker.sh                     apply
@@ -29,11 +30,6 @@ case "${1:-}" in
 esac
 
 IFS=$'\t' read -r SERVICE SOCKET DOCKER_HOST_VALUE < <(node "$HELPER" config)
-mapfile -t roots < <(node --input-type=module -e '
-  const { POOL_INSTANCES } = await import(process.argv[1]);
-  for (const item of POOL_INSTANCES) console.log(item.root);
-' "$ROOT/lib/factory/runner-profile.mjs")
-[ "${#roots[@]}" -gt 0 ] || { echo 'no pool roots in the contract' >&2; exit 2; }
 
 runner() { sudo -n -u "$RUNNER_USER" -H "$@"; }
 workers_running() { pgrep -u "$RUNNER_USER" -x Runner.Worker >/dev/null; }
@@ -55,11 +51,18 @@ sudo -n true
 [ "$(id -nG "$RUNNER_USER")" = "$RUNNER_USER" ] || { echo 'factory-runner has extra groups; refuse' >&2; exit 2; }
 if runner sudo -n true 2>/dev/null; then echo 'factory-runner can sudo; refuse' >&2; exit 2; fi
 if workers_running; then echo 'swap pending (a Runner.Worker is running); nothing changed; rerun when idle'; exit 3; fi
+IFS=$'\t' read -r LABEL _ _ arm64 rendered < <(runner cat "$RUNNER_HOME/actions-runner/.runner" | node "$ROOT/bin/factory-runner-linux.mjs" seat)
+mapfile -t roots < <(node "$ROOT/bin/factory-runner-linux.mjs" roots "$LABEL" | cut -f2)
+[ "${#roots[@]}" -gt 0 ] || { echo 'no pool roots in the contract' >&2; exit 2; }
 
 if [ "$mode" = rollback ]; then
   sudo -n systemctl disable --now "$SERVICE" 2>/dev/null || true
   sudo -n rm -f "$UNITS/$SERVICE"
   sudo -n rm -rf "$UNITS/$SERVICE.d"   # a host-made drop-in (e.g. 50-cgroupfs.conf) goes with the unit
+  if [ "$rendered" = 1 ]; then # the cache GC requires the daemon, so it goes with it
+    sudo -n systemctl disable --now fox-docker-gc.timer 2>/dev/null || true
+    sudo -n rm -f "$UNITS/fox-docker-gc.timer" "$UNITS/fox-docker-gc.service"
+  fi
   if grep -Fqx "$MARK" "$ARM64_CONF" 2>/dev/null; then sudo -n rm -f "$ARM64_CONF"; fi
   if grep -Fqx "$MARK" "$ROOTLESSKIT_PROFILE" 2>/dev/null; then sudo -n rm -f "$ROOTLESSKIT_PROFILE"; sudo -n systemctl reload apparmor.service || true; fi
   sudo -n systemctl daemon-reload
@@ -87,7 +90,7 @@ launcher=$(node "$HELPER" scripts | awk -F'\t' -v engine="$engine" '$1 == engine
 need=()
 for package in uidmap slirp4netns; do dpkg_ok "$package" || need+=("$package"); done
 # qemu-user-static is a virtual package on Ubuntu 26.04 (provided by qemu-user-binfmt, which depends on the static qemu-user).
-if ! dpkg_ok qemu-user-static && ! dpkg_ok qemu-user-binfmt; then
+if [ "$arm64" = 1 ] && ! dpkg_ok qemu-user-static && ! dpkg_ok qemu-user-binfmt; then
   if apt-cache show qemu-user-binfmt >/dev/null 2>&1; then need+=(qemu-user-binfmt); else need+=(qemu-user-static); fi
 fi
 if [ "$engine" = docker-ce ]; then
@@ -138,7 +141,7 @@ fi
 
 # 4. arm64 emulation on the host with the F (fix-binary) flag: the interpreter is opened at registration, so containers in
 #    the rootless user namespace need no qemu copy and no --privileged setup-qemu-action. Keep the packaged flags, add F.
-case "$(arm64_flags)" in
+[ "$arm64" = 0 ] || case "$(arm64_flags)" in
   *F*) ;;
   *)
     [ -f /usr/lib/binfmt.d/qemu-aarch64.conf ] || { echo 'qemu-aarch64 is not registered and /usr/lib/binfmt.d/qemu-aarch64.conf is missing' >&2; exit 2; }
@@ -147,7 +150,7 @@ case "$(arm64_flags)" in
     sudo -n systemctl restart systemd-binfmt.service
     ;;
 esac
-case "$(arm64_flags)" in *F*) ;; *) echo "qemu-aarch64 is not registered with the F flag: $(cat "$ARM64_PROC" 2>&1 | head -n 3)" >&2; exit 1 ;; esac
+[ "$arm64" = 0 ] || case "$(arm64_flags)" in *F*) ;; *) echo "qemu-aarch64 is not registered with the F flag: $(cat "$ARM64_PROC" 2>&1 | head -n 3)" >&2; exit 1 ;; esac
 
 # 5. The daemon unit (no NoNewPrivileges: newuidmap is setuid) and its socket.
 node "$HELPER" unit "$launcher" | sudo -n tee "$UNITS/$SERVICE" >/dev/null
@@ -183,7 +186,7 @@ runner stat -c '%U %F %n' "$SOCKET"
 info=$(runner env DOCKER_HOST="$DOCKER_HOST_VALUE" docker info --format '{{json .SecurityOptions}} cgroup={{.CgroupDriver}} root={{.DockerRootDir}}')
 echo "$info"
 case "$info" in *name=rootless*) ;; *) echo 'docker info does not report rootless' >&2; exit 1 ;; esac
-head -n 3 "$ARM64_PROC"
+[ "$arm64" = 0 ] || head -n 3 "$ARM64_PROC"
 echo "groups: $(id -nG "$RUNNER_USER")"
 for root in "${roots[@]}"; do runner grep -H -E '^(DOCKER_HOST|HOME)=' "$root/.env"; done
 exit "$status"

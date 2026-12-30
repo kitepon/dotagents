@@ -14,7 +14,7 @@
 | 現役wire | v9（schema `9.0`、17製品） |
 | 本番BugHub endpoint | `/api/factory/v9/reports` |
 | host別rollback先 | wire v8 |
-| self-hosted runner | 3席（16 instance） |
+| self-hosted runner | 4席（20 instance） |
 | full CI環境 | 3環境 |
 
 ## 製品集合
@@ -29,11 +29,12 @@
 |---|---|---|---|---|
 | `factory-macos-m5-u` | `macos-native` | full CI | `factory-macos-m5-u`、`factory-macos-m5-u2`、`factory-macos-m5-u3`（3、同時1） | 3 / 6 GiB |
 | `factory-linux-rabbit-u` | `linux-workstation` | full CI | `factory-linux-rabbit-u`、`factory-linux-rabbit-u2`、`factory-linux-rabbit-u3`、`factory-linux-rabbit-u4`、`factory-linux-rabbit-u5`（5） | 4 / 4 GiB |
+| `factory-linux-fox-u` | `fox-linux` | 運用・製品CI | `factory-linux-fox-u`、`factory-linux-fox-u2`、`factory-linux-fox-u3`、`factory-linux-fox-u4`（4、同時2） | 4 / 4 GiB |
 | `factory-windows-fox-u` | `windows-native` | full CI | `factory-windows-fox-u`、`factory-windows-fox-u2`、`factory-windows-fox-u3`、`factory-windows-fox-u4`、`factory-windows-fox-u5`、`factory-windows-fox-u6`、`factory-windows-fox-u7`、`factory-windows-fox-u8`（8、同時4） | 3 / 12 GiB |
 
 poolは同じhost labelと同じ専用利用者で動く登録済みrunnerの集合で、各hostのscalerが実負荷（CPUの空きと使えるメモリ）から1台以上・pool数以下の台数を動かす。`windows-native`は各jobを8 CPUの1ブロックに固定する。ほかの席にCPUの割り当ては無い。設計と適用手順は[runner capacity](feature-map/runner-capacity.md)。
 
-full CIは`full CI`の3席だけで同じ試験を行う。main-serverは運用workflow専用とし、通常CIを実行しない。WSL2 runnerと`wsl2` labelは現役集合へ含めない。
+full CIは`full CI`の3席だけで同じ試験を行う。main-serverは運用workflow専用とし、通常CIを実行しない。旧WSL2 runnerと`wsl2` labelは現役集合へ含めない。
 
 ## 更新方法
 

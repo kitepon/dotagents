@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
-# Rabbit host apply (run by the host owner as the existing operator with sudo and gh admin:org).
-# Registers the runner pool from FACTORY_RUNNERS and replaces the fixed per-instance units with the one load-driven
-# scaler unit. Contract: docs/feature-map/runner-capacity.md.
+# Linux seat host apply. The seat comes from the first pool root's registration, never from an argument.
+#   linux-workstation (Rabbit): run by the host owner as the existing operator with sudo and gh admin:org. Registers the pool
+#     and replaces the fixed per-instance units with the one load-driven scaler unit.
+#   fox-linux (WSL2 distro on Fox): run by the host owner as root inside the distro. Registers nothing (every root must
+#     already be registered); renders the scaler unit and the Docker cache GC timer.
+# Contract: docs/feature-map/runner-capacity.md.
 # Idempotent; exit 3 = a Runner.Worker was running, so the unit swap is pending and a rerun completes it.
 set -euo pipefail
 set +x
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 RUNNER_USER=factory-runner
 RUNNER_HOME=/home/factory-runner
-RUNNER_NODE=$RUNNER_HOME/.local/bin/node
+FIRST_ROOT=$RUNNER_HOME/actions-runner
+HELPER="$ROOT/bin/factory-runner-linux.mjs"
 PROFILE=/etc/dotagents/factory-runner-profile.json
 UNITS=/etc/systemd/system
 SCALER=/usr/local/libexec/dotagents/factory-runner-scaler.mjs
@@ -19,15 +23,19 @@ LOG=$RUNNER_HOME/factory-runner-scaler.log
 sudo -n true
 [ "$(id -nG "$RUNNER_USER")" = "$RUNNER_USER" ] || { echo 'factory-runner has extra groups; refuse' >&2; exit 2; }
 if sudo -n -u "$RUNNER_USER" -H sudo -n true 2>/dev/null; then echo 'factory-runner can sudo; refuse' >&2; exit 2; fi
+IFS=$'\t' read -r LABEL RUNNER_NODE registers _ rendered < <(sudo -n -u "$RUNNER_USER" cat "$FIRST_ROOT/.runner" | node "$HELPER" seat)
 sudo -n -u "$RUNNER_USER" test -x "$RUNNER_NODE"
 
-mapfile -t instances < <(node --input-type=module -e '
-  const { FACTORY_RUNNERS } = await import(process.argv[1]);
-  for (const item of FACTORY_RUNNERS.find((runner) => runner.label === "linux-workstation").instances) console.log([item.name, item.root].join("\t"));
-' "$ROOT/lib/factory/deployment-contract.mjs")
+mapfile -t instances < <(node "$HELPER" roots "$LABEL")
 IFS=$'\t' read -r first_name first_root <<<"${instances[0]}"
 first_unit="$UNITS/actions.runner.kitepon.$first_name.service"
 
+if [ "$registers" = 0 ]; then
+  for line in "${instances[@]}"; do
+    IFS=$'\t' read -r name root <<<"$line"
+    sudo -n -u "$RUNNER_USER" test -f "$root/.runner" || { echo "pool root is not registered: $root ($name); the host owner registers it first; nothing changed" >&2; exit 2; }
+  done
+else
 # 1. Pool roots: runner layout without identity, credentials, logs or work; symlinked bin/externals copied as content.
 for line in "${instances[@]:1}"; do
   IFS=$'\t' read -r name root <<<"$line"
@@ -48,23 +56,29 @@ for line in "${instances[@]:1}"; do
   IFS=$'\t' read -r name root <<<"$line"
   sudo -n -u "$RUNNER_USER" cp -p "$first_root/.path" "$root/.path"
 done
+fi
 
 # 2. Scaler file and config, root-owned (the runner principal reads them only).
 sudo -n install -d -m 755 "$(dirname "$SCALER")" /etc/dotagents
 sudo -n install -m 644 -o root -g root "$ROOT/lib/factory/runner-scaler.mjs" "$SCALER"
-node "$ROOT/bin/factory-runner-scaler-config.mjs" linux-workstation "$LOG" | sudo -n tee "$CONFIG" >/dev/null
+node "$ROOT/bin/factory-runner-scaler-config.mjs" "$LABEL" "$LOG" | sudo -n tee "$CONFIG" >/dev/null
 sudo -n chown root:root "$CONFIG"
 sudo -n chmod 644 "$CONFIG"
 
 # 3. Scaler unit: the first runner unit's hardening; listeners outlive scaler restarts (KillMode=process) and are adopted.
-if [ -f "$first_unit" ]; then
+if [ "$rendered" = 1 ]; then
+  node "$HELPER" unit scaler | sudo -n tee "$UNITS/$SERVICE" >/dev/null
+  node "$HELPER" unit gc-service | sudo -n tee "$UNITS/fox-docker-gc.service" >/dev/null
+  node "$HELPER" unit gc-timer | sudo -n tee "$UNITS/fox-docker-gc.timer" >/dev/null
+  sudo -n chmod 644 "$UNITS/$SERVICE" "$UNITS/fox-docker-gc.service" "$UNITS/fox-docker-gc.timer"
+elif [ -f "$first_unit" ]; then
   unit=$(sed -e 's#^Description=.*#Description=Load-driven GitHub Actions runner pool for kitepon (dotagents)#' \
     -e "s#^WorkingDirectory=.*#WorkingDirectory=$RUNNER_HOME#" -e "s#^ExecStart=.*#ExecStart=$RUNNER_NODE $SCALER $CONFIG#" \
     -e 's#^KillMode=.*#KillMode=process#' -e 's#^Restart=.*#Restart=always#' -e 's#^UMask=0022$#UMask=0022\nNice=10\nCPUWeight=20#' "$first_unit")
   printf '%s\n' "$unit" | sudo -n tee "$UNITS/$SERVICE" >/dev/null
   sudo -n chmod 644 "$UNITS/$SERVICE"
 fi
-[ -f "$UNITS/$SERVICE" ] || { echo "neither $first_unit nor $UNITS/$SERVICE exists" >&2; exit 2; }
+[ "$rendered" = 1 ] || [ -f "$UNITS/$SERVICE" ] || { echo "neither $first_unit nor $UNITS/$SERVICE exists" >&2; exit 2; }
 
 # 4. Swap only while no job runs; a running job is never cancelled.
 if pgrep -u "$RUNNER_USER" -x Runner.Worker >/dev/null; then echo 'swap pending (a Runner.Worker is running); rerun later'; exit 3; fi
@@ -78,8 +92,14 @@ done
 sudo -n systemctl daemon-reload
 sudo -n systemctl enable "$SERVICE"
 sudo -n systemctl restart "$SERVICE"
+if [ "$rendered" = 1 ]; then
+  sudo -n systemctl enable fox-docker-gc.timer
+  sudo -n systemctl restart fox-docker-gc.timer
+fi
 
-# 5. Profile v3 after the pool exists, so setup never sees an instance it cannot verify.
+# 5. Profile v3 after the pool exists, so setup never sees an instance it cannot verify. Only dotagents setup reads it,
+#    and setup never runs in the fox-linux distro.
+if [ "$rendered" = 0 ]; then
 node --input-type=module -e '
   const { POOL_INSTANCES, SCALER_SERVICE } = await import(process.argv[1]);
   console.log(JSON.stringify({ schema: "dotagents.runner-profile.v3", mode: "dedicated", state: "active", user: "factory-runner", label: "linux-workstation", service: SCALER_SERVICE, instances: POOL_INSTANCES }));
@@ -87,9 +107,14 @@ node --input-type=module -e '
 sudo -n chown root:root "$PROFILE"
 sudo -n chmod 644 "$PROFILE"
 node "$ROOT/bin/factory-runner-profile.mjs" >/dev/null
+fi
 
 # 6. Readback: scaler active, its first decisions, pool registrations.
 sleep 40
 systemctl is-active "$SERVICE"
 sudo -n -u "$RUNNER_USER" tail -n 5 "$LOG"
-gh api orgs/kitepon/actions/runners --jq '.runners[]|select(.name|startswith("factory-linux-rabbit-u"))|{name,status,busy,labels:[.labels[]|select(.type=="custom")|.name]}'
+if [ "$registers" = 1 ]; then
+  gh api orgs/kitepon/actions/runners --jq '.runners[]|select(.name|startswith("factory-linux-rabbit-u"))|{name,status,busy,labels:[.labels[]|select(.type=="custom")|.name]}'
+else
+  echo "no gh here: read $first_name..u4 (status, labels) from a host with gh admin:org"
+fi
