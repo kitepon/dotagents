@@ -29,6 +29,10 @@ grep -Fq '"label":"fox-linux"' "$fixture/factory-runner-scaler.json"
 grep -Fxq 'CPUWeight=30' "$fixture/factory-runner-scaler.service"
 [ -s "$fixture/fox-docker-gc.service" ] && [ -s "$fixture/fox-docker-gc.timer" ]
 grep -Fxq -- '-n systemctl restart fox-docker-gc.timer' "$calls"
+# Listeners of an older scaler run without --once and would never leave: recycled before the scaler restarts.
+recycle=$(grep -nFx -- '-n pkill -INT -u factory-runner -x Runner.Listener' "$calls" | cut -d: -f1)
+restart=$(grep -nFx -- '-n systemctl restart factory-runner-scaler.service' "$calls" | cut -d: -f1)
+[ "$recycle" -lt "$restart" ] || { echo 'FAIL: listeners not recycled before the scaler restart' >&2; exit 1; }
 if grep -Eq 'config\.sh|factory-runner-profile\.json' "$calls"; then echo 'FAIL: fox apply registered or wrote a profile' >&2; exit 1; fi
 
 : >"$calls"

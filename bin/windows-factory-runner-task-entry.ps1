@@ -2,7 +2,7 @@
 # Entry of the existing task \dotagents-factory-runner-dedicated (factory-runner, Password, Limited).
 # Host copy: C:\ProgramData\dotagents\factory-tools\native-task-entry.ps1. Contract: docs/feature-map/runner-capacity.md.
 # Registers pool roots without .runner only when the elevated instances script offers the registration pipe (the token
-# goes to config.cmd over stdin and is never written), then runs the load-driven scaler, which starts and stops listeners.
+# goes to config.cmd over stdin and is never written), then runs the load-driven scaler, which starts listeners.
 param([ValidateSet('Runner')][string]$Target = 'Runner')
 $ErrorActionPreference = 'Stop'
 $tools = 'C:\ProgramData\dotagents\factory-tools'

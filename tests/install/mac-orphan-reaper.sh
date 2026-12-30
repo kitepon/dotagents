@@ -35,6 +35,9 @@ cat >"$T/rows" <<L
  51 1 500 $U /r/bin/Runner.Listener run
  52 51 500 $U /r/bin/Runner.Worker spawnclient
  60 1 60 someoneelse tmux
+ 80 1 499 $U node leftover-of-an-earlier-listener
+ 81 80 499 $U node child
+ 82 1 498 someoneelse node x
 L
 printf '#!/bin/bash\nexit 0\n' >"$T/pgrep"
 printf '#!/bin/bash\necho "$@" >>%s/xcrun.log\n' "$T" >"$T/xcrun"
@@ -47,9 +50,9 @@ run() {
   got=$(head -1 "$T/kill.log" | tr ' ' '\n' | grep -v TERM | sort -n | tr '\n' ' ')
 }
 run
-[ "$got" = "10 11 20 21 22 30 35 36 " ] || { echo "FAIL idle: $got"; exit 1; }
+[ "$got" = "10 11 20 21 22 30 35 36 80 81 " ] || { echo "FAIL idle: $got"; exit 1; }
 grep -qx 'simctl shutdown all' "$T/xcrun.log"
-# another job active outside our group: only our own group is reaped, simulators stay
+# another job active outside our group: only our own group is reaped, simulators and older leftovers stay
 echo " 70 1 70 $U /r2/bin/Runner.Worker spawnclient" >>"$T/rows"
 run
 [ "$got" = "10 11 " ] || { echo "FAIL other worker: $got"; exit 1; }

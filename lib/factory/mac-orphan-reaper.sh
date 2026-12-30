@@ -31,9 +31,13 @@ victims() {
       sub(/^ *[0-9]+ +[0-9]+ +[0-9]+ +[^ ]+ +/, "")
       mine[p]=1
       if (pp!=1 || /\/Runner\.(Listener|Worker)( |$)|factory-runner-scaler\.mjs/) next
+      if (other==0) grp[p]=g
       if (g==pg || (other==0 && (/(^|\/)launchd_sim( |$)/ || /^(\/[^ ]*\/)?tmux(:| |$)/ || $0=="/bin/sh -i" || $0=="sh -i"))) mark[p]=1
     }
     END {
+      # Every --once listener has its own group: leftovers of an earlier one belong to a group whose leader is gone.
+      # launchd agents lead their own group, so they stay.
+      for (p in grp) if (!(grp[p] in par)) mark[p]=1
       # A listener adopted by launchd is ppid=1 in our own group: never touch the hook or anything above it.
       for (p=self; p>1; p=par[p]) { delete mine[p]; delete mark[p] }
       do { n=0; for (p in mine) if (!(p in mark) && (par[p] in mark)) { mark[p]=1; n++ } } while (n>0)
