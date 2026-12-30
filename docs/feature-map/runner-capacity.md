@@ -45,6 +45,42 @@ Why: all Rabbit pool roots are one user, so they shared one HOME. Two jobs of on
 - Consequences: each root's HOME starts empty, so caches (`~/.npm`, `~/.cache`, pnpm store, Playwright browsers) are per root and cold on first use, and use disk once per root (clean with the root's `_work`). Only `.gitconfig` and `.npmrc` are copied once from `/home/factory-runner` (never overwritten); every other dotfile there is listed by the apply, and a tool that needs one is added per root by a follow-up. `buildx` builders created by name live in the creating root's `~/.docker/buildx`; two roots using the same builder name now manage separate state against the one daemon. Tools that find their install by absolute path (the runner node, `/opt`, system packages, `.path`) are unaffected.
 - A pool root created later copies the first root's `.env` (and its HOME line); rerun `bin/linux-factory-runner-docker.sh` after growing the pool, or the setup check fails on the shared HOME.
 
+## Second Linux seat: `fox-linux` (design 2026-12-30)
+
+Why: the Fox WSL2 distro `Ubuntu-24.04-ci` runs a `fox-linux` pool that was rendered by hand on 2026-12-29. A reapply from dotagents must reproduce it. Host provisioning (distro, packages, `/etc/wsl.conf`, keepalive script, `/run/docker.sock` link) stays with the Fox host owner.
+
+### Contract
+
+| Item | `linux-workstation` (unchanged) | `fox-linux` (new) |
+| --- | --- | --- |
+| Pool | `factory-linux-rabbit-u`..`-u5` | `factory-linux-fox-u`..`-u4`, same root layout |
+| `jobGiB` / `reserveGiB` / `maxRunning` | 4 / 4 / pool | 4 / 4 / 2 |
+| `fullCi` | true | false (not in the dotagents CI matrix) |
+| Apply principal | `kite` with sudo and `gh` | root inside the distro (no `gh`); registration token on stdin, read only when a root is unregistered |
+| Scaler node | `/home/factory-runner/.local/bin/node` | `/usr/bin/node` |
+| Scaler unit | derived from the first runner unit | rendered by dotagents: `After/Wants=factory-runner-dockerd.service`, `NoNewPrivileges=yes`, empty capability sets, `ProtectSystem=full`, `ProtectHome=tmpfs`, `BindPaths=/home/factory-runner`, `KillMode=process`, `Nice=10`, `CPUWeight=30`, **no `PrivateTmp`** (job containers bind-mount `/tmp`) |
+| Rootless dockerd unit | `renderDockerdUnit` | same function, same text |
+| arm64 binfmt and qemu | applied | skipped (arm64 jobs never run here) |
+| Cache GC | none | `fox-docker-gc.timer` (1 h after boot, then every 6 h): builder prune keeping 40 GB always; image prune older than 24 h only with no `Runner.Worker` |
+| Runner profile file | written (setup check reads it) | not written (no consumer: dotagents setup never runs in this distro) |
+
+### Function and data flow
+
+| Function | Input | Output / state owned | Refusal / failure |
+| --- | --- | --- | --- |
+| `linux-factory-runner-instances.sh [label]` (default `linux-workstation`) | contract seat, first root already registered, token on stdin (fox) | pool roots, scaler file + config + unit, GC units (fox) | unknown label or missing first root: stop before changes; Worker running: exit 3 before the unit swap |
+| `linux-factory-runner-docker.sh [label] [--rollback [--purge]]` | contract seat roots | dockerd unit, subuid/subgid, per-root `HOME` and `DOCKER_HOST` | as today |
+| `windows-factory-runner-task-entry.ps1` | optional `C:\ProgramData\fox-wsl-ci\wsl-ci-keepalive.ps1` | starts it once, before the scaler loop, as `factory-runner` | file absent: nothing. The script's own mutex prevents a second copy |
+
+### State diagram (keepalive hook)
+
+| From | Event | To |
+| --- | --- | --- |
+| task started | keepalive file present | keepalive process started, scaler loop runs |
+| task started | keepalive file absent | scaler loop runs |
+| keepalive running | task restarted | new start attempt; the script's mutex keeps one copy |
+| keepalive running | WSL exits | the script restarts it (host-owned loop) |
+
 ## Function diagram
 
 | Owner / function | Inputs | Output and state owned | Refusal / failure |
