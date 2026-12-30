@@ -5,12 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { FACTORY_RUNNERS } from '../../lib/factory/deployment-contract.mjs';
-import { IDLE_STOP_MS, REFRESH_MS, decide, idleFraction, memorystatusBytes, rootProcesses } from '../../lib/factory/runner-scaler.mjs';
+import { REFRESH_MS, TICK_MS, createSleeper, decide, idleFraction, listenerEnd, memorystatusBytes, rootProcesses } from '../../lib/factory/runner-scaler.mjs';
 
 // docs/feature-map/runner-capacity.md: state diagram and decide() rules.
 const NOW = 10 * REFRESH_MS;
-const root = (name, extra = {}) => ({ name, registered: true, running: false, busy: false, idleSince: null, lastRun: NOW - 1000, ...extra });
-const idle = (name, since = NOW - IDLE_STOP_MS) => root(name, { running: true, idleSince: since });
+const root = (name, extra = {}) => ({ name, registered: true, running: false, busy: false, failed: false, lastRun: NOW - 1000, ...extra });
+const idle = (name) => root(name, { running: true });
 const busy = (name) => root(name, { running: true, busy: true });
 const free = { cpuIdle: 0.8, availGiB: 20, jobGiB: 4, reserveGiB: 4, now: NOW };
 const tight = { ...free, cpuIdle: 0.1 };
@@ -34,7 +34,6 @@ test('load gate: a seat limit blocks scale-up above the 1-minute load per CPU an
   assert.equal(decide({ ...mac, loadPerCpu: null, roots }).gate, 'load');
   assert.equal(decide({ ...free, loadPerCpu: 52, roots }).action, 'start'); // no seat limit: load ignored (Linux/Windows)
   assert.deepEqual([tight, { ...free, availGiB: 7.9 }, { ...free, cpuIdle: null }].map((load) => decide({ ...load, roots }).gate), ['cpu-idle', 'memory', 'cpu-window']);
-  assert.equal(decide({ ...mac, loadPerCpu: 5.2, roots: [busy('a'), idle('b')] }).action, 'stop');
 });
 
 test('minimum one listener even without headroom; never above the registered pool', () => {
@@ -44,31 +43,61 @@ test('minimum one listener even without headroom; never above the registered poo
   assert.equal(full.action, null);
 });
 
-test('scale-down stops only a listener idle for 120 s, longest idle first, never busy, never the last', () => {
-  assert.equal(decide({ ...tight, roots: [busy('a'), idle('b', NOW - IDLE_STOP_MS + 1)] }).action, null);
-  assert.deepEqual(['stop', 'c'], (({ action, name }) => [action, name])(decide({ ...tight, roots: [busy('a'), idle('b'), idle('c', NOW - IDLE_STOP_MS - 5)] })));
-  assert.equal(decide({ ...tight, roots: [busy('a'), busy('b')] }).action, null);
-  assert.equal(decide({ ...tight, roots: [idle('a', 0)] }).action, null);
+test('never a stop: an idle-looking listener may just have accepted a job (run 52690997709: accepted 06:03:34Z, signalled 06:03:37Z, no Worker yet)', () => {
+  // The incident's look: u3 has finished, u2 holds an accepted job without a Runner.Worker.
+  const incident = decide({ ...free, maxRunning: 2, roots: [root('u'), idle('u2'), idle('u3'), root('u4')] });
+  assert.deepEqual([incident.desired, incident.running, incident.action], [1, 2, null]);
+  for (const load of [free, tight]) for (const maxRunning of [1, 2, undefined]) {
+    for (const roots of [[busy('a'), idle('b')], [idle('a'), idle('b')], [idle('a'), idle('b'), root('c', { lastRun: 0 })]]) {
+      assert.notEqual(decide({ ...load, maxRunning, roots }).action, 'stop');
+    }
+  }
 });
 
-test('stale stopped root is refreshed only with headroom; idle extra listeners are then trimmed', () => {
-  const roots = [idle('a', NOW), root('b', { lastRun: 0 })];
+test('stale stopped roots are refreshed only with headroom and never leave more than two idle listeners', () => {
+  const roots = [idle('a'), root('b', { lastRun: 0 })];
   assert.deepEqual((({ action, name, reason }) => [action, name, reason])(decide({ ...free, roots })), ['start', 'b', 'refresh']);
   assert.equal(decide({ ...tight, roots }).action, null);
+  const pool = ['a', 'b', 'c', 'd', 'e'].map((name) => root(name, { lastRun: 0 }));
+  for (let look = 0; look < 10; look++) {
+    const { name } = decide({ ...free, roots: pool });
+    if (name) pool.find((item) => item.name === name).running = true;
+  }
+  assert.equal(pool.filter((item) => item.running).length, 2);
 });
 
-test('maxRunning caps concurrent listeners: hold at the cap, trim above it, rotate a stale root through the slot', () => {
+test('a root whose last listener failed is tried after the others, but still when it is the only one', () => {
+  const failed = root('a', { failed: true, lastRun: 0 });
+  assert.equal(decide({ ...free, roots: [failed, root('b')] }).name, 'b');
+  assert.equal(decide({ ...free, roots: [failed] }).name, 'a');
+});
+
+test('maxRunning caps concurrent listeners: hold at the cap; a stale root starts when the slot is free', () => {
   const capped = { ...free, maxRunning: 1 };
   const atCap = decide({ ...capped, roots: [busy('a'), root('b'), root('c')] });
   assert.deepEqual([atCap.action, atCap.gate, atCap.desired, atCap.headroom], [null, 'max', 1, false]);
-  assert.deepEqual((({ action, name }) => [action, name])(decide({ ...capped, roots: [busy('a'), idle('b')] })), ['stop', 'b']);
-  assert.equal(decide({ ...capped, roots: [idle('a'), root('b')] }).action, null);
+  assert.equal(decide({ ...capped, roots: [idle('a'), root('b', { lastRun: 0 })] }).action, null);
   assert.deepEqual((({ action, name }) => [action, name])(decide({ ...capped, roots: [root('a'), root('b', { lastRun: 0 })] })), ['start', 'b']);
-  const stale = [idle('a'), root('b', { lastRun: 0 })];
-  assert.deepEqual((({ action, name, reason }) => [action, name, reason])(decide({ ...capped, roots: stale })), ['stop', 'a', 'refresh-rotate']);
-  assert.equal(decide({ ...capped, roots: [busy('a'), root('b', { lastRun: 0 })] }).action, null);
-  assert.equal(decide({ ...capped, roots: [idle('a', NOW), root('b', { lastRun: 0 })] }).action, null);
   assert.equal(decide({ ...free, maxRunning: 2, roots: [busy('a'), root('b'), root('c')] }).action, 'start');
+});
+
+test('listener end: a job wakes the loop, a short life or failed spawn does not, a self-update holds the root', () => {
+  assert.equal(listenerEnd(0, TICK_MS), 'done');
+  assert.equal(listenerEnd(1, TICK_MS), 'done');
+  assert.equal(listenerEnd(0, TICK_MS - 1), 'failed');
+  assert.equal(listenerEnd(null, 0), 'failed');
+  for (const code of [3, 4]) assert.equal(listenerEnd(code, TICK_MS), 'updating');
+});
+
+test('an exit during a look causes exactly one more look; an exit during the sleep ends it', async () => {
+  const sleeper = createSleeper();
+  const waits = async (ms) => { const from = Date.now(); await sleeper.sleep(ms); return Date.now() - from; };
+  sleeper.wake(); sleeper.wake(); // two exits while a look runs
+  assert.ok(await waits(5000) < 1000);
+  assert.ok(await waits(200) >= 150);
+  setTimeout(() => sleeper.wake(), 20);
+  assert.ok(await waits(5000) < 1000);
+  assert.ok(await waits(200) >= 150);
 });
 
 test('process table maps listeners and workers to roots by path prefix', () => {
@@ -103,14 +132,14 @@ test('scaler starts one registered listener and logs it (fake runner root)', { s
     const rootDir = path.join(dir, 'actions-runner');
     fs.mkdirSync(path.join(rootDir, 'bin'), { recursive: true });
     fs.writeFileSync(path.join(rootDir, '.runner'), '{}');
-    fs.writeFileSync(path.join(rootDir, 'bin', 'Runner.Listener'), `#!/bin/sh\necho "$PATH" > "${dir}/started"\ntrap 'exit 0' INT\nwhile :; do sleep 1; done\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(rootDir, 'bin', 'Runner.Listener'), `#!/bin/sh\necho "$PATH $*" > "${dir}/started"\ntrap 'exit 0' INT\nwhile :; do sleep 1; done\n`, { mode: 0o755 });
     fs.writeFileSync(path.join(rootDir, '.path'), '/usr/bin:/bin\n');
     const config = path.join(dir, 'config.json');
     fs.writeFileSync(config, JSON.stringify({ label: 't', jobGiB: 1, reserveGiB: 0, log: path.join(dir, 'log'), instances: [{ name: 't1', root: rootDir }, { name: 't2', root: path.join(dir, 'unregistered') }] }));
     const scaler = spawn(process.execPath, ['lib/factory/runner-scaler.mjs', config], { stdio: 'ignore' });
     try {
       for (let i = 0; i < 50 && !fs.existsSync(path.join(dir, 'started')); i++) await new Promise((resolve) => setTimeout(resolve, 100));
-      assert.equal(fs.readFileSync(path.join(dir, 'started'), 'utf8').trim(), '/usr/bin:/bin');
+      assert.equal(fs.readFileSync(path.join(dir, 'started'), 'utf8').trim(), '/usr/bin:/bin run --once');
       const lines = fs.readFileSync(path.join(dir, 'log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
       assert.deepEqual(lines.map(({ action, name, reason }) => [action, name, reason]), [['scaler-start', undefined, undefined], ['start', 't1', 'scale-up']]);
     } finally {

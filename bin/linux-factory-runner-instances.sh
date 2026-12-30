@@ -91,6 +91,10 @@ for line in "${instances[@]}"; do
 done
 sudo -n systemctl daemon-reload
 sudo -n systemctl enable "$SERVICE"
+# Listeners adopted from a scaler that started them without --once never leave by themselves: recycle the idle ones here.
+pkill_status=0
+sudo -n pkill -INT -u "$RUNNER_USER" -x Runner.Listener || pkill_status=$?
+[ "$pkill_status" -le 1 ] || { echo "pkill Runner.Listener failed ($pkill_status)" >&2; exit 1; }
 sudo -n systemctl restart "$SERVICE"
 if [ "$rendered" = 1 ]; then
   sudo -n systemctl enable fox-docker-gc.timer
