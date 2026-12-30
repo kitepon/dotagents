@@ -33,7 +33,7 @@
 
 v6はv5の固定集合を版替えして保持。v7 `retiredPeertableProduct`はpeertable（2026-12-02廃止）を公開CLIを呼ばず`not_applicable/unsupported`＋`factory_management: retired_from_factory`として固定集合へ残す（v7/v8/v9共通。v9は対応するackも除く）。v8 `unaiProduct/projectUnaiFactory`は公開overall/checkとskill_projectionsを写す。unaiは追加failureの時刻を元report.observed_atへ束縛する。未知fieldを製品内部まで検査せず、overallをcheckから再集約しない。
 
-v9 `jevProduct`は対応OSで公開version、Jevのoffline metadata、checkout revision/browser-harness版を読む。GUI/runtimeはon_demand_onlyで起動しない。sidecarは最終結果でretired/not_applicableへ上書きされるが、先行v5の診断呼出しまで省略する意味ではない。通常scanは全世代合成を通して空ACKを返す。
+v9 `jevProduct`は対応OSで公開version、Jevのoffline metadata、checkout revisionを読む。GUI/runtimeはon_demand_onlyで起動しない。sidecarは最終結果でretired/not_applicableへ上書きされるが、先行v5の診断呼出しまで省略する意味ではない。通常scanは全世代合成を通して空ACKを返す。
 
 v9 CLIの明示managed-entry時は`caveat-entry.mjs:createCaveatDiagnosticPort`を渡す。選択前後のdescriptorを取り、command/args/entry/登録hash/版のidentityを比較し、stdout版も照合する。製品所有`caveat-product/diagnostic-descriptor.mjs`が4client登録/選択payloadを判定する。失敗は固定拒否理由とunverified bindingへ写し、得られた通常診断を消したり旧PATHへfallbackしたりしない。evidenceはport内の保持値をcloneして返す。collectorの出力はhash/bytes receiptとして記録し、例外の自由文を公開理由へ出さない。
 

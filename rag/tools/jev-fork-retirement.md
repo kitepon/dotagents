@@ -1,5 +1,7 @@
 # Jev関連Forkの上流復帰判定
 
+2026-12-30: 工場はBrowser HarnessのCLIとfork追跡を廃止した（SEC-363）。以下のBrowser Harnessの条件は当時の記録で、現在の判定対象はagent-desktopとjev-ultrafastだけ。
+
 出典: [agent-desktop PR #231](https://github.com/lahfir/agent-desktop/pull/231)、[Browser Harness PR #747](https://github.com/browser-use/browser-harness/pull/747)、[許可シート補正PR #1](https://github.com/ironerumi/browser-harness/pull/1)、[jev-ultrafast Issue #1](https://github.com/browser-use/jev-ultrafast/issues/1)と[PR #153](https://github.com/browser-use/jev-ultrafast/pull/153)。取得日: 2026-09-27。確度: PRの状態とMacの分離Chromeによる再現は実測、将来のマージと配布は未確定。
 
 Mac向けagent-desktopの修正は、所有者名を返さないウィンドウで画面取得が止まる問題を扱う。Browser Harnessの上流PRは許可ダイアログの多言語化を扱い、補正PRは名前のないAXSheetでもAllow見出しを探す変更を加える。現時点で3件とも未マージ。

@@ -21,7 +21,7 @@ async function sandbox(t) {
   const missingCli = process.platform === 'win32'
     ? `#!${process.execPath}\nprocess.exit(1);\n` : '#!/bin/sh\nexit 1\n';
   for (const name of ['caveat', 'throughline', 'spotter', 'codex-sidecar', 'gpt-connector', 'lattice', 'markitdown',
-    'aiterm-mcp', 'claude', 'codex', 'npm', 'grok', 'unai', 'peertable', 'aishell-mcp', 'uv', 'agent-desktop', 'browser-harness']) {
+    'aiterm-mcp', 'claude', 'codex', 'npm', 'grok', 'unai', 'peertable', 'aishell-mcp', 'uv', 'agent-desktop']) {
     await writeFile(join(bin, name), missingCli, { mode: 0o700 });
   }
   await writeFile(join(bin, 'git'), process.platform === 'win32'
