@@ -76,8 +76,9 @@ test-install: ## 隔離 HOME の install/profile/config apply 検証
 	bash tests/install/mac-runner-apply.sh
 	bash tests/install/mac-orphan-reaper.sh
 	bash tests/install/linux-runner-docker-apply.sh
+	bash tests/install/linux-runner-instances-fox.sh
 	bash tests/install/linux-ssh-keys.sh
-	node --test --test-concurrency=1 tests/install/runner-profile.test.mjs tests/install/runner-docker.test.mjs
+	node --test --test-concurrency=1 tests/install/runner-profile.test.mjs tests/install/runner-docker.test.mjs tests/install/runner-linux.test.mjs
 	bash tests/install/clean-home.sh
 	bash tests/install/setup-linux-factory.sh
 	bash tests/install/setup-linux-workstation-factory.sh

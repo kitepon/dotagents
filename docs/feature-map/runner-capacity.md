@@ -9,6 +9,7 @@ Why: on 2026-11-08 the Owner directed parallel CI on existing factory hardware, 
 | Seat label | Pool (instances, roots) | Basis | `jobGiB` / `reserveGiB` / `maxLoadPerCpu` / `maxRunning` |
 | --- | --- | --- | --- |
 | `linux-workstation` (Rabbit, 24 logical, 30 GiB) | `factory-linux-rabbit-u`..`-u5`, `/home/factory-runner/actions-runner`, `-2`..`-5` | ~4 GiB largest job sample | 4 / 4 / none / pool |
+| `fox-linux` (WSL2 on Fox, 16 vCPU / 12 GiB cap) | `factory-linux-fox-u`..`-u4`, same roots as Rabbit | design 2026-12-29, see "Second Linux seat" | 4 / 4 / none / 2 |
 | `windows-native` (Fox, 32 logical, 61.6 GB) | `factory-windows-fox-u`..`-u8`, `C:\actions-runner-dotagents-u`, `-u2`..`-u8` | 1.86 GB private max per Lattice job (09:50-10:40 JST); reserve 12 GiB because the Owner's workloads page the host (see "Fox memory reserve"; per-job CPUs: see "Fox per-job CPU budget" | 3 / 12 / none (Windows has no load average) / 4 (`cpusPerJob` 8) |
 | `macos-native` (Mac M5, 10 logical, 24 GB, Owner laptop) | `factory-macos-m5-u`..`-u3`, `/Users/factory-runner/actions-runner`, `-2`, `-3` | one Lattice job tree 1.32 GB RSS (14:1x JST); laptop with swap in use, so 6 GiB stays for the Owner. Load: see "Mac load gate"; concurrency: see "Mac concurrency cap" | 3 / 6 / 1.0 / 1 |
 
@@ -44,6 +45,57 @@ Why: all Rabbit pool roots are one user, so they shared one HOME. Two jobs of on
 - Unaffected: the rootless daemon's own `HOME=/home/factory-runner` comes from its unit, not from any `.env`, so its data stays under `/home/factory-runner/.local/share/docker`. The job-side `docker`/`buildx` client needs only `DOCKER_HOST` (a system-wide plugin dir `/usr/libexec/docker/cli-plugins` on `docker.io`); a per-root `~/.docker` is created on first use and holds only client state.
 - Consequences: each root's HOME starts empty, so caches (`~/.npm`, `~/.cache`, pnpm store, Playwright browsers) are per root and cold on first use, and use disk once per root (clean with the root's `_work`). Only `.gitconfig` and `.npmrc` are copied once from `/home/factory-runner` (never overwritten); every other dotfile there is listed by the apply, and a tool that needs one is added per root by a follow-up. `buildx` builders created by name live in the creating root's `~/.docker/buildx`; two roots using the same builder name now manage separate state against the one daemon. Tools that find their install by absolute path (the runner node, `/opt`, system packages, `.path`) are unaffected.
 - A pool root created later copies the first root's `.env` (and its HOME line); rerun `bin/linux-factory-runner-docker.sh` after growing the pool, or the setup check fails on the shared HOME.
+
+## Second Linux seat: `fox-linux` (2026-12-30)
+
+Why: the Fox WSL2 distro `Ubuntu-24.04-ci` runs a `fox-linux` pool that was rendered by hand on 2026-12-29, and a reapply from dotagents must reproduce it. Host provisioning (distro, packages, `/etc/wsl.conf`, keepalive script and its folder, `/run/docker.sock` link) and runner registration stay with the host owners.
+
+### Contract
+
+| Item | `linux-workstation` | `fox-linux` |
+| --- | --- | --- |
+| Seat choice | `agentName` in `/home/factory-runner/actions-runner/.runner` (both hosts use the same paths; no argument). Unknown or unreadable: stop before changes | same |
+| Apply principal | `kite` with sudo and `gh` | root inside the distro (needs the `sudo` binary); no `gh`, no token |
+| Registration | the apply registers missing roots | never; any unregistered root stops the apply before changes. After a loss of the distro the CI host owner registers all four first |
+| Scaler node | `/home/factory-runner/.local/bin/node` | `/usr/bin/node` |
+| Scaler unit | derived from the first runner unit (`CPUWeight=20`) | `runner-linux.mjs:renderScalerUnit` (`CPUWeight=30`, `NoNewPrivileges=yes`, **no `PrivateTmp`**: job containers bind-mount `/tmp`) |
+| Rootless dockerd unit | `renderDockerdUnit` | same text |
+| arm64 binfmt and qemu | applied | skipped (arm64 jobs never run here) |
+| Cache GC | none | `fox-docker-gc.timer` (1 h after boot, then every 6 h): builder prune keeping 40 GB; with no `Runner.Worker` also `image prune` of images **created** more than 24 h ago (a freshly pulled old base image goes too; accepted). `docker.sh --rollback` removes both units |
+| Runner profile file | written (setup check reads it) | not written (dotagents setup never runs in this distro) |
+
+Full unit texts are pinned in `tests/install/runner-linux.test.mjs`.
+
+### Way in (`fox-linux`)
+
+Root in the distro is reached only through `factory-runner`'s logon (the host owner's `provision.sh` hook). The script run there clones this public repository inside the distro (Windows checkouts are not visible: automount is off) and runs, as root, while no job runs:
+
+1. `bin/linux-factory-runner-docker.sh`
+2. `bin/linux-factory-runner-instances.sh`
+
+The organization readback (runner names, status, labels) is done by the CI host owner from a host with `gh`.
+
+### Function and data flow
+
+| Function | Input | Output / state owned | Refusal / failure |
+| --- | --- | --- | --- |
+| `runner-linux.mjs` + `factory-runner-linux.mjs` | first root's `.runner`, contract | seat, pool roots, fox unit texts | no matching Linux seat: exit 2 |
+| `linux-factory-runner-instances.sh` | seat | scaler file, config, unit; GC units (fox); pool roots and registration (workstation only) | Worker running: exit 3 before the unit swap |
+| `linux-factory-runner-docker.sh [--rollback [--purge]]` | seat | dockerd unit, subuid/subgid, per-root `HOME` and `DOCKER_HOST` | Worker running: exit 3, nothing changed |
+| `windows-factory-runner-task-entry.ps1` | optional `C:\ProgramData\fox-wsl-ci\wsl-ci-keepalive.ps1` | starts it once as `factory-runner`, **before** the registration pipe and the first-root check | absent: nothing. Start fails: line in `runner-scaler.log`, Windows pool runs on |
+| `windows-factory-runner-instances.ps1` | organization runner list | restarts the task only with no Windows Worker and no busy `factory-linux-fox-*` | busy: exit 3 |
+
+### State diagram (keepalive)
+
+| From | Event | To |
+| --- | --- | --- |
+| task started | script present | keepalive running, scaler loop runs |
+| task started | script absent or start fails | scaler loop runs; `fox-linux` is up only if the distro is |
+| keepalive running | WSL exits | the script's own loop restarts it after 15 s |
+| keepalive running | task restarted | new start; the script's mutex keeps one copy |
+| keepalive running | the script itself exits | `fox-linux` can go offline until the next task start (Fox host owner restarts the task while idle) |
+
+Protection of the hook (privilege escalation, secret exposure): the hook has no check of its own. The folder must not be writable by ordinary users, so that nobody can plant the script or a neighbour where it is absent. **The Fox host owner removes the `Users` create right on `C:\ProgramData\fox-wsl-ci`.**
 
 ## Function diagram
 

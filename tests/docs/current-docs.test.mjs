@@ -54,7 +54,7 @@ test('構造化正本から現行状態ページを冪等生成する', async (t
   assert.match(state, /full CI環境 \| 1環境/);
   assert.match(state, /`factory-linux-test` \| `linux-workstation` \| full CI \| `factory-linux-test`、`factory-linux-test2`（2） \| 4 \/ 4 GiB \|/);
   assert.match(state, /self-hosted runner \| 2席（3 instance）/);
-  assert.match(state, /`factory-linux-ops` \| `linux-server` \| 運用workflow/);
+  assert.match(state, /`factory-linux-ops` \| `linux-server` \| 運用・製品CI/);
   assert.equal(run(root, '--check').status, 0);
   assert.equal(run(root, '--write').status, 0);
   assert.equal(await readFile(join(root, 'docs', 'factory-current-state.md'), 'utf8'), state);

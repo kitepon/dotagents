@@ -33,6 +33,20 @@ function New-InstanceStart([string]$Name, [string]$Root, [switch]$Register, [str
   return $start
 }
 
+# Optional host-owned hook (Fox: keeps the WSL2 distro of the fox-linux seat up). Started once, before anything that can end
+# this entry; its own mutex keeps one copy. A failed start is logged and this pool still runs.
+$wslKeepalive = 'C:\ProgramData\fox-wsl-ci\wsl-ci-keepalive.ps1'
+if (Test-Path -LiteralPath $wslKeepalive) {
+  try {
+    $any = @($Instances.GetEnumerator())[0]
+    $wslStart = New-InstanceStart $any.Key $any.Value -File 'C:\Program Files\PowerShell\7\pwsh.exe' -Arguments @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$wslKeepalive)
+    $wslStart.WorkingDirectory = 'C:\ProgramData\fox-wsl-ci'
+    [void][Diagnostics.Process]::Start($wslStart)
+  } catch {
+    Add-Content -LiteralPath 'C:\Users\factory-runner\runner-scaler.log' -Value (@{ at = [DateTime]::UtcNow.ToString('o'); action = 'error'; name = 'wsl-keepalive'; error = $_.Exception.Message } | ConvertTo-Json -Compress) -ErrorAction SilentlyContinue
+  }
+}
+
 $pending = @($Instances.GetEnumerator() | Where-Object { (Test-Path -LiteralPath $_.Value) -and !(Test-Path -LiteralPath (Join-Path $_.Value '.runner')) })
 if ($pending.Count) {
   $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', 'dotagents-factory-runner-register', [IO.Pipes.PipeDirection]::InOut)

@@ -87,6 +87,9 @@ $server = [IO.Pipes.NamedPipeServerStreamAcl]::Create('dotagents-factory-runner-
 $results = @()
 try {
   # 4. Restart the one task only while idle; the running listener exits with it.
+  # The task also starts the WSL2 keepalive of the fox-linux seat, whose Linux workers this host cannot see as processes.
+  $linuxBusy = Invoke-Sec002AdminApi -Arguments @('api','orgs/kitepon/actions/runners?per_page=100','--jq','[.runners[]|select(.busy and (.name|startswith("factory-linux-fox-")))]|length')
+  if ([int]$linuxBusy) { [ordered]@{ result = 'busy'; changed = 'roots and helpers only' } | ConvertTo-Json -Compress; exit 3 }
   if ((Get-Workers).Count) { [ordered]@{ result = 'busy'; changed = 'roots and helpers only' } | ConvertTo-Json -Compress; exit 3 }
   Stop-ScheduledTask -TaskName $taskName
   for ($i = 0; $i -lt 60 -and @(Get-CimInstance Win32_Process -Filter "Name='Runner.Listener.exe'").Count; $i++) { Start-Sleep -Seconds 1 }
