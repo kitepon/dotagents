@@ -70,6 +70,6 @@ exportはfragment4関数、config/report検証/読取/identity、runtime bundle/
 
 ## runtime metadataの実関数と保持境界
 
-`runtime-context.mjs:runtimeContext`は既4consumerを検査し、report/batch UUID、HTTP種別、source-on-disk hashとCA設定presence/既flagだけを返す。source読取失敗はhash:null。元URL/環境値・CA内容を採取せず、現process設定だけのevidence_scopeを持つ。reporter-v5のv9 postOne、report-fragments、factory-deployment-contract CLI、jev-fork-releaseがlogRuntimeContextへ渡す。
+`runtime-context.mjs:runtimeContext`は既3consumerを検査し、report/batch UUID、HTTP種別、source-on-disk hashとCA設定presence/既flagだけを返す。source読取失敗はhash:null。元URL/環境値・CA内容を採取せず、現process設定だけのevidence_scopeを持つ。reporter-v5のv9 postOne、report-fragments、factory-deployment-contract CLIがlogRuntimeContextへ渡す。
 
 `logRuntimeContext`はstderrへ先に記録し、明示logFileだけ親/通常file/非symlink/nlink1とopen後inodeを検査し、secureFile callback→append→fd finally closeする。失敗はfalseで、stderr出力済み/作成済みfileまでrollbackしない。配送完了/実CA選択/中央表示の証明ではない。runtime-context.test.mjs、npm-runtime-context.test.mjs、wire-v9/report-fragmentsがfixture接点。helperの本文・逆callerを照合しただけで、実環境の採取はしていない。

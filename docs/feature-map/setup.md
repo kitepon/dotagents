@@ -46,13 +46,32 @@ Windows手動setupは毎時reporter taskを退役させ、日次setupが更新�
 
 `jev-setup.mjs:setupJevProduct`はOS対応とfork設定形式を検査し、既checkoutのorigin/dirtyを拒否境界にする。上流/forkの取得、uv/npm/cargoによる導入、必要な版照合後にfork設定を解除する。agent-desktopはcheckoutを持たず、CLI導入後に[固定版skill](third-party-skills.md)を配る。途中失敗したcheckout/導入物は残る。公式releaseでのfork卒業判定は`jev-fork-release.mjs`の別責務。GUI起動や他製品の内部修理は含めない。
 
+## Retirement of the Browser Harness CLI (SEC-363)
+
+The CLI (`uv tool` `browser-harness`) sends script text and page output to its vendor unless opted out. The factory stops installing it and removes what it installed. Browser work moves to browser-ops-relay (another product; no factory wiring here).
+
+| Function | Input | Output / state owned | Failure |
+| --- | --- | --- | --- |
+| `jev-setup.mjs:retireBrowserHarness` (called by `factory-jev-setup.mjs` with no argument, every setup and daily update, all OS) | `uv tool dir`, `uv tool dir --bin`, `HOME` | tool directory uninstalled; `browser-harness` / `browser-harness-mcp` (`.exe` on Windows) removed from the bin directory (POSIX: only links into the tool directory); `~/.config/dotagents/browser-harness-fork.json` removed | tool directory or a command left: `jev` step fails, the other products still run, next run retries. The fork file is removed only once both are absent |
+| `setupJevProduct('jev-ultrafast')` | its checkout after `uv sync --locked` | runs the venv's own `browser-harness telemetry disable`, which writes `~/.config/browser-harness/telemetry.json` (`disabled=true`). The lock puts the sender into the venv | command fails: `jev` step fails |
+
+"Absent" is judged from the files, not from `uv tool list`, which reports a broken install as not installed.
+
+| State on the host | Event: update run | Next |
+| --- | --- | --- |
+| tool directory present, receipt or not | uninstall, remove leftover commands, check | absent, or failure and retry |
+| only commands left | remove them, check | absent, or failure and retry |
+| absent | none | absent; fork file removed |
+
+Not touched: the `browser_harness` library inside the jev-ultrafast venv, and a running `browser_harness.daemon` (stopped once per host at rollout; uninstall does not stop it). Not a guard: it refuses nothing.
+
 ## setup補助のsource契約
 
 | 実file・窓口 | 所有する処理 | 失敗と未確定 |
 | --- | --- | --- |
 | `bin/setup-linux-prerequisites-root.sh` | root/user/role/Ubuntuを検査、欠けたapt package（`linux`役割だけGUI試験・Linux packaging用の`xvfb xauth xdotool squashfs-tools desktop-file-utils apparmor libfuse2t64`（24.04未満は`libfuse2`）も。[runner capacity](runner-capacity.md)）、既Dockerが無い時の公式repository、cron/docker有効化。役割別sudoersをvisudoで検査、SSH設定を検査後reload、docker groupとsmoke | 先行package/設定/group/サービスを全rollbackしない。製品の明示bootstrap sourceであり、今回root実行やHost管理を引き受けていない |
 | `bin/factory-runner-profile.mjs`→`lib/factory/runner-profile.mjs:readRunnerProfile/parseDedicatedRunnerProfile` | 固定profile path、不在ENOENTだけlegacy。root所有regular/non-writable/O_NOFOLLOWとlstat/fstat、固定dedicated identity/activeを検査。v2は契約の全instance（[runner capacity](runner-capacity.md)）を返し、setupはinstanceごとに同じ検査を行う | present malformed/foreign/trial/symlinkをlegacyへ落とさない。fdはfinally close。実metadataは今回読まず、GitHub組織runnerの現状態/割当可否を推定しない |
-| `lib/factory/jev-fork-release.mjs:officialForkRelease/isTrackedJevFork` | tracked PR/forkだけ。gh APIでmerged/commit/time、前提PR順序、git compare ahead/identical、registry latest distributionを版へ照合 | 未merge/未包含/版不一致はnull、未知ID/command/不正返却はthrow。commandは30秒/1MiB、PyPI fetchには明示timeoutが無い。今回接続/版採取なし。fork解除はcallerで版照合後 |
+| `lib/factory/jev-fork-release.mjs:officialForkRelease/isTrackedJevFork` | tracked PR/forkだけ（agent-desktop、jev-ultrafast）。gh APIでmerged/commit/time、git compare ahead/identical、npm latest distributionを版へ照合 | 未merge/未包含/版不一致はnull、未知ID/command/不正返却はthrow。commandは30秒/1MiB。今回接続/版採取なし。fork解除はcallerで版照合後 |
 | `bin/factory-update-context-observer.sh`、`lib/factory/update-context-observer.mjs` | opt-in phaseの非秘密限定入力/元返却hash/時間を固定Python helperへ渡す。shellのNode/npm解決はmetadataだけ | 観測失敗は警告と通常結果保持。private原本の非置換保存/core bridgeは[writer・authority](deployment.md)へ。実runtime/issuerの証明にしない |
 
 Linux commonからroot前提helperへ、Linux setupから公開runner profile CLI/libraryへ、Jev setupからfork releaseへ、setup/update/public setupから観測helperへ接続する。固定path/環境変数や公開exportを現物から確認し、新configを加えていない。実OS/runner metadata/credential/接続/サービス操作は0。
@@ -88,6 +107,6 @@ callerはOS wrapper/既setup→agents-update→公開製品helper/既runner、�
 
 `agents-update-scheduler.mjs:main`はparse直後に`agents-update-scheduler-contract.mjs:assertFixtureSidUsage`を呼ぶ。sid指定は非Windowsのinstall --dry-runだけを許し、apply/status/uninstall/WindowsへfixtureのSIDを流用するとOS操作前にthrowする。専用fixtureはtests/factory-reporter/agents-update-scheduler.test.mjsで、reporter gateに属する。
 
-`jev-products.mjs`はJEV_PRODUCTS（3公式repo/agent-desktopだけdarwin）、jevCheckout（HOME/Developer/id）、jevSupportedだけを所有する。jev-setup.mjsはid存在検査後に対応OS/pathを使い、v9.mjsのjev診断も同じ窓口を使う。未知idを勝手に受理するvalidatorではない。tests/update/jev-setup.test.mjsとwire-v9系が接点。実checkout/導入は今回行っていない。
+`jev-products.mjs`はJEV_PRODUCTS（2公式repo/agent-desktopだけdarwin）、jevCheckout（HOME/Developer/id）、jevSupportedだけを所有する。jev-setup.mjsはid存在検査後に対応OS/pathを使い、v9.mjsのjev診断も同じ窓口を使う。未知idを勝手に受理するvalidatorではない。tests/update/jev-setup.test.mjsとwire-v9系が接点。実checkout/導入は今回行っていない。
 
 `deployment-contract.mjs`のhostProjectionはprofile/OS/arch/macOS majorを検査しrequired/unsupported/not_applicable集合をfreezeして返す。npmPackagesForHostはOS/arch別名を正規化して全対応端末で同じ固定npm集合を返す。公開factory-deployment-contract CLI→3OS setup/updater、current-docs renderer、Windows smokeと専用deployment-contract fixtureが逆callerである。postUpdateFailuresはpost判定のexportで、通常source内の実callerはliteral検索で見つからず、tests/factory-reporterのscheduler/deployment-contract fixtureが使用する。server自身ingest stale限定例外・完全tuple allowlist・pending差を持つ。旧v2/v4runnerの別gateと統合していない。

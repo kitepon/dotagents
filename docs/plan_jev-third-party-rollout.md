@@ -5,7 +5,7 @@
 ## 境界と受入
 
 - 上流が本体・依存・操作・OS対応・診断を所有する。公式Git checkout、uv、npm、Skill installerだけで導入し、本体のpatch・独自操作wrapper・追加の判断gateは作らない。
-- dotagentsは製品区分、公式導入更新の呼出し、既存工場キーの配布、公開結果の報告を所有する。Browser Harnessはjev-ultrafastの依存として上流lockに従う。
+- dotagentsは製品区分、公式導入更新の呼出し、既存工場キーの配布、公開結果の報告を所有する。Browser Harnessはjev-ultrafastの依存として上流lockに従う（単体CLIはSEC-363で廃止）。
 - ServerManagerはBugHubの受信schema・保存・表示・公開を所有する。新製品を既存wireへ混ぜず、新majorをserver-firstで追加する。旧wireを維持する。
 - agent-desktopはMacだけを導入対象にする。ブラウザ実行系は各OSの標準Python/uvとChrome接続を使う。初回の認証やAPIキー不足は実状態として記録し、無人GUI操作で補わない。
 - 導入・定期診断はGUIを起動しない。定期報告は公開versionだけを読み、GUI利用可能とは混同しない。
