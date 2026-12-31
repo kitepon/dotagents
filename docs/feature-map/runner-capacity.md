@@ -99,11 +99,39 @@ Protection of the hook (privilege escalation, secret exposure): the hook has no 
 
 ## Job-end workspace cleanup (linux-workstation)
 
-Why: a slot keeps a job's workspace until the same repository is checked out there again, and `actions/checkout` sets `gc.auto=0`, so packs pile up. On 2026-12-31 Rabbit's root disk fell to 3.5 GB free: 52.6 GB of workspaces, 21.0 GB of it `.git`. After a job ends, its workspace holds only `.git`.
+Why: a slot keeps a job's workspace until the same repository is checked out there again, and `actions/checkout` sets `gc.auto=0`, so packs pile up. On 2026-12-31 Rabbit's root disk fell to 3.5 GB free: 52.6 GB of workspaces, 21.0 GB of it `.git`. After a job ends, its workspace holds only `.git`, or nothing.
 
-Contract: every pool root's `.env` has `ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/libexec/dotagents/factory-runner-job-completed.sh` (source `lib/factory/linux-runner-job-completed.sh`, root:root 0755). The runner runs it as `factory-runner`, as the job's last post step (registered before the actions' post steps, which are a stack, so caches are saved first). It **always exits 0**: a non-zero hook fails the job. `fox-linux`, Mac and Windows are unchanged.
+Contract: every pool root's `.env` has `ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/libexec/dotagents/factory-runner-job-completed.sh` (source `lib/factory/linux-runner-job-completed.sh`, root:root 0755). The runner runs it as `factory-runner`, as the job's last post step (caches are saved first), with `bash --noprofile --norc -e -o pipefail`. A non-zero hook fails the job, so its first lines are `trap 'exit 0' EXIT` and `set +e`; then `PATH=/usr/bin:/bin` (the job's `GITHUB_PATH` entries are inherited). It runs no `git`: hook time is job time (`timeout-minutes`, the cancel timeout), and `gc` cannot drop what refs such as old `refs/remotes/pull/*` still hold. `fox-linux`, Mac and Windows are unchanged.
 
-### Function diagram
+### Job-end cleanup function diagram
+
+| Function | Input | Output / state owned | Refusal / failure |
+| --- | --- | --- | --- |
+| hook | `GITHUB_WORKSPACE` (set by the runner) | `chmod -R u+w` on the workspace directory, then every entry removed except `.git` (symlinks are removed, never followed) | The path does not match `/home/factory-runner/actions-runner[-N]/_work/<repo>/<repo>` or differs from its own realpath: warning, nothing removed. An entry that cannot be removed (files of a non-root container user, owned by a subuid): warning, the rest is removed |
+| hook | `.git` | Kept only as a real directory with at most 10 packs and 6700 loose objects; otherwise removed (also `.git/modules` and `.git/lfs`), and the next checkout clones | As above |
+| `linux-factory-runner-instances.sh` (workstation only) | contract pool roots | Installs the hook file, then writes the one line into each root's `.env` (others kept, idempotent). Listeners run `--once`, so each reads it at its next start; the existing recycle covers idle ones | A root's `.env` cannot be read or written: the apply stops; rerun completes |
+
+### Job-end cleanup data flow
+
+runner -> `GITHUB_WORKSPACE` -> hook -> that directory only. No state of its own. `_tool`, `_actions`, the per-root `home`, the Docker data and other roots' `_work` are never addressed, so the hook does not bound their growth.
+
+### Job-end cleanup state diagram
+
+| From (one workspace) | Event | To |
+| --- | --- | --- |
+| empty / only `.git` | checkout in a job | full (checkout resets the worktree from `.git`, or clones) |
+| full | job ends (success, failure, cancel), `.git` within the limits | only `.git` |
+| full | job ends, `.git` over the limits, or no top-level `.git` | empty |
+| full | hook refuses, or removal partly fails | full / partial; the next checkout cleans what `factory-runner` owns (subuid files stay, as before this hook) |
+| full | worker killed during the hook, or runner or host dies | partial / full, until the next job of that repository in that slot ends |
+
+A checkout into a subdirectory (`path:`) has no top-level `.git`, so it is cloned again each job.
+
+Apply and readback (Rabbit): `bin/linux-factory-runner-instances.sh` as below; then run `bash tests/install/linux-runner-job-completed.sh` on the host (symlink handling with Rabbit's own tools).
+
+Rollback: delete the `ACTIONS_RUNNER_HOOK_JOB_COMPLETED` line from every root's `.env` and stop idle listeners. Keep the hook file until no listener started with the line is alive (a missing hook file fails jobs).
+
+## Function diagram
 
 | Function | Input | Output / state owned | Refusal / failure |
 | --- | --- | --- | --- |
@@ -239,6 +267,7 @@ Order per host: (1) register the new pool roots while the existing listeners kee
 - `tests/factory-reporter/windows-runner-instances.test.mjs` / `windows-runner-job-started-hook.test.mjs`: maps equal the contract; hook sets priority and picks the least-overlapping CPU block (children see `availableParallelism()` = block size); block selection with fake samples (overlap wins over load, tie → least loaded, no sample → highest index); the live sample is numeric for every CPU under the CI runner's own account.
 - `tests/install/mac-orphan-reaper.sh`: with a stub process table, the reaper selects orphans and detached leftovers, spares the adopted listener, its job and system agents, and defers detached ones while another Worker runs; the apply installs it and sets both hooks.
 - `tests/docs/current-docs.test.mjs`: pool rendering.
+- `tests/install/linux-runner-job-completed.sh`: the hook under the runner's command line (keeps only `.git`, drops an over-limit or symlinked `.git`, refuses other paths, never follows a symlink, exit 0 on a failed removal) and the `.env` wiring.
 - Apply scripts are linted/parsed in CI and run only on the hosts; their effect is proven by readback and the scaler log.
 
 ### Unconfirmed until the first apply
