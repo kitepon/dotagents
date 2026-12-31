@@ -24,6 +24,9 @@ sequenceDiagram
     H-->>Q: 202 fragment stored (not complete)
     H-->>Q: 200 complete / matching report hash
     Note over Q,A: ACK and delete only after whole acceptance
+  else no response and reporting.via_module (auth module away)
+    Q->>Q: keep + retry, release PID lock, wait 60s
+    Q->>H: flush again (at most 3 more passes, started within 240s)
   else unavailable / rejected / ACK failed
     Q->>Q: keep + retry, dead-letter, or controlled hold
     Q-->>S: nonzero with partial outcome

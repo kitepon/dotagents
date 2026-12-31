@@ -112,6 +112,28 @@ process.stderr.write('HTTP 200\\n'); process.stdout.write(JSON.stringify({ accep
   assert.equal(argv.join(' ').includes('Bearer'), false);
 });
 
+test('via_moduleは認証仲介が短く不在でも、同じflushで送り直して受理させる', { skip: process.platform === 'win32' }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'wire-v9-resend-')); t.after(() => rm(root, { recursive: true, force: true }));
+  const config = join(root, 'config.json'), file = join(root, 'report.json'), bin = join(root, 'bin'), count = join(root, 'count');
+  const reporter = resolve(import.meta.dirname, '../../bin/factory-reporter-v9.mjs');
+  await mkdir(bin);
+  // 最初の2回は仲介が不在、3回目で受理する。
+  await writeFile(join(bin, 'ssh'), `#!/usr/bin/env node
+const fs = require('fs'); const body = fs.readFileSync(0); fs.appendFileSync(${JSON.stringify(count)}, 'x');
+if (fs.statSync(${JSON.stringify(count)}).size < 3) { process.stderr.write('The authentication module is not running.\\n'); process.exit(1); }
+process.stderr.write('HTTP 200\\n'); process.stdout.write(JSON.stringify({ accepted: true, report_id: JSON.parse(body).report_id }));
+`, { mode: 0o755 });
+  const env = { XDG_STATE_HOME: join(root, 'state'), LOCALAPPDATA: join(root, 'state'), HOME: root, PATH: `${bin}:${process.env.PATH}`, DOTAGENTS_FACTORY_RESEND_WAIT_MS: '50' };
+  await writeFile(config, JSON.stringify({ schema_version: '1.0', host: { id: 'mac-kite', profile: 'mac' }, collection: { enabled: true },
+    reporting: { enabled: true, endpoint: 'http://192.168.1.2:39310/api/factory/v9/reports', via_module: true } }));
+  await writeFile(file, JSON.stringify(reportV9()));
+  assert.equal((await run(reporter, ['enqueue', '--report', file, '--config', config], env)).code, 0);
+  const flushed = await run(reporter, ['flush', '--config', config], env);
+  assert.equal(flushed.code, 0, flushed.stderr);
+  assert.deepEqual([flushed.json.sent, flushed.json.retained, flushed.json.unreachable, flushed.json.count], [1, 0, 0, 0]);
+  assert.equal(await readFile(count, 'utf8'), 'xxx');
+});
+
 test('v9は両第三者製品を必須にし、旧v8の集合を変更しない', () => {
   assert.deepEqual(V9_PRODUCT_IDS, EXPECTED);
   const report = reportV9();

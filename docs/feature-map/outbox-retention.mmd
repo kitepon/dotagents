@@ -11,6 +11,7 @@ flowchart TB
   split -- complete ID and hash --> ack
   split -- partial / unknown / invalid --> kept
   kept -- retry time reached --> post
+  kept -- no response, via_module, under 3 extra passes and 240s: wait 60s --> post
   queue -- v5-v8 age over 30d --> dead
   queue -- controlled one-shot budget unavailable --> held[Private held-outbox / no auto retry]
   post -- controlled failure --> held

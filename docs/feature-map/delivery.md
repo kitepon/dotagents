@@ -31,7 +31,7 @@ stateはmajor別`factory-reporter-vN`にoutbox/dead-letter/retry/flush.lockを�
 
 v5〜v8はmtimeで30日超のoutboxをdead-letterへ隔離。v9は期限で自動除外せず受理まで保持する。dead-letterは削除ではなく原本の移動。moveDeadはretry recordを消すがfragment sidecarの一般清掃は行わない。成功時のoutbox/retry/manifest削除も複数操作で、途中終了なら付随fileが残り得る。
 
-retryはattempt最大16、100 msから指数増加し最大60秒。日時未到達はdeferredとし、同じflushで待機しない。retry fileは直接writeであり原本との一括transactionではない。生存/判定不能のflush lockは拒否、死んだPIDだけ回収候補。上位のschedule runnerは別のnonce lockを持つ。両者を全更新共通leaseとしない。
+retryはattempt最大16、100 msから指数増加し最大60秒。日時未到達はdeferredとし、一回のpass内では待機しない（`via_module`の応答なし時だけ[In-run resend](#in-run-resend-when-the-auth-module-is-away)でpassを繰り返す）。retry fileは直接writeであり原本との一括transactionではない。生存/判定不能のflush lockは拒否、死んだPIDだけ回収候補。上位のschedule runnerは別のnonce lockを持つ。両者を全更新共通leaseとしない。
 
 ## 受理・失敗・不明の分岐
 
@@ -49,6 +49,42 @@ retryはattempt最大16、100 msから指数増加し最大60秒。日時未到�
 | deferred/dead/retained/ACK失敗/heldが一件以上 | flushはok=false/exit1。queue全体の成功と個別reportの受理を同一視しない |
 
 通常POSTは10秒のAbortControllerを持つ。ACK CLIは各10秒/256 KiB上限。公開ACKの先行成功を取り消す処理は無い。受理の後、ACK前に強制終了した場合も再送可能な原本が残る。元reportを消した後の実UI反映はここでは観測しない。
+
+## In-run resend when the auth module is away
+
+With `reporting.via_module`, every send goes through the main-server auth module, which is absent for a short time whenever its container is recreated (32s on 2026-12-31 19:17 JST). The scheduled run is hourly, so a single pass loses that hour. `flush` therefore repeats the queue pass inside the same process when the previous pass had at least one entry with no response (`unreachable > 0`: module absent, ssh failure, timeout). No port, wire, config or receipt change. Resending is the existing timeout case: same bytes and report ID, fresh `x-factory-sent-at`. Controlled one-shot reports are held on their first failure and are never resent. `sent`, `dead_lettered` and `held_observation_reports` are summed over passes (their entries leave the outbox); the other counts are those of the last pass. An extra pass starts only if it begins within 240s of the start of `flush`, so a large backlog during a long outage does not block the next hourly run. Hosts without `via_module` behave as before.
+
+### Auth gap: function
+
+```mermaid
+flowchart LR
+  run[schedule runner] --> flush[reporter flushReports: owns the passes and the wait]
+  flush --> pass[flushQueue: one locked pass]
+  pass --> post[postOne: one send]
+```
+
+### Auth gap: data flow
+
+```mermaid
+flowchart LR
+  outbox[(outbox + retry records)] --> pass[flushQueue]
+  pass --> module[main-server auth module] --> hub[BugHub]
+  pass -- "outcome: unreachable" --> flush[flushReports]
+  flush -- "after 60s" --> pass
+```
+
+### Auth gap: states
+
+| state | event | next |
+| --- | --- | --- |
+| pass running | pass ends with `unreachable = 0` | report outcome (unchanged rules) |
+| pass running | pass ends with `unreachable > 0`, `via_module`, fewer than 3 extra passes done | waiting (flush lock released) |
+| pass running | the next pass could not begin within the 240s budget | report outcome, originals kept |
+| waiting | the wall clock reaches both now+60s and the latest `next_retry_at` | pass running |
+| pass running | pass ends with `unreachable > 0` after the 3rd extra pass | exit 1, originals kept, next hourly run resends |
+| waiting | process killed | originals and retry records remain; the next run resends |
+| waiting | another flush still holds the lock when the wait ends | the next pass fails as already sending (exit 1); that flush owns delivery |
+| waiting | another flush ran and released the lock | the next pass reads what is left (an empty outbox ends with exit 0) |
 
 ## v9の分割と限定一回観測
 
