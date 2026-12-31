@@ -5,18 +5,18 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { FACTORY_RUNNERS } from '../../lib/factory/deployment-contract.mjs';
-import { REFRESH_MS, TICK_MS, createSleeper, decide, idleFraction, listenerEnd, memorystatusBytes, rootProcesses } from '../../lib/factory/runner-scaler.mjs';
+import { MIN_JOB_MS, RECONNECT_MS, REFRESH_MS, createSleeper, decide, idleFraction, listenerEnd, memorystatusBytes, rootProcesses } from '../../lib/factory/runner-scaler.mjs';
 
 // docs/feature-map/runner-capacity.md: state diagram and decide() rules.
 const NOW = 10 * REFRESH_MS;
-const root = (name, extra = {}) => ({ name, registered: true, running: false, busy: false, failed: false, lastRun: NOW - 1000, ...extra });
+const root = (name, extra = {}) => ({ name, registered: true, running: false, busy: false, failed: false, lastRun: NOW - 3_600_000, ...extra });
 const idle = (name) => root(name, { running: true });
 const busy = (name) => root(name, { running: true, busy: true });
 const free = { cpuIdle: 0.8, availGiB: 20, jobGiB: 4, reserveGiB: 4, now: NOW };
 const tight = { ...free, cpuIdle: 0.1 };
 
 test('all running listeners busy with headroom: start the least recently run stopped root', () => {
-  const result = decide({ ...free, roots: [busy('a'), root('b', { lastRun: NOW - 50 }), root('c', { lastRun: NOW - 500 })] });
+  const result = decide({ ...free, roots: [busy('a'), root('b', { lastRun: NOW - 200_000 }), root('c', { lastRun: NOW - 500_000 })] });
   assert.deepEqual([result.action, result.name, result.desired], ['start', 'c', 2]);
 });
 
@@ -66,6 +66,38 @@ test('stale stopped roots are refreshed only with headroom and never leave more 
   assert.equal(pool.filter((item) => item.running).length, 2);
 });
 
+const pick = ({ action, name, reason }) => [action, name, reason];
+const left = (name, ago = 1000) => root(name, { lastRun: NOW - ago });
+
+test('a root that just left is put back, also next to an idle listener and before stale roots; not without headroom, at the cap or after its window', () => {
+  const roots = [idle('a'), left('b'), root('c'), root('d', { lastRun: 0 })];
+  assert.deepEqual(pick(decide({ ...free, roots })), ['start', 'b', 'reconnect']);
+  assert.deepEqual(pick(decide({ ...free, roots: [idle('a'), left('b', 5000), left('c', 1000)] })), ['start', 'c', 'reconnect']);
+  assert.equal(decide({ ...tight, roots }).action, null);
+  assert.equal(decide({ ...tight, roots }).left, 'b');
+  assert.equal(decide({ ...free, maxRunning: 1, roots }).action, null);
+  assert.equal(decide({ ...free, roots: [idle('a'), left('b', RECONNECT_MS)] }).action, null);
+  assert.equal(decide({ ...free, roots: [idle('a'), root('b', { lastRun: NOW - 1000, failed: true })] }).action, null);
+});
+
+test('memory for a reconnect counts the idle listeners; maxIdle keeps the seat at that many', () => {
+  const roots = [idle('a'), left('b')];
+  assert.deepEqual([11.9, 12].map((availGiB) => decide({ ...free, availGiB, roots }).gate), ['memory', null]);
+  assert.equal(decide({ ...free, maxIdle: 1, roots }).action, null);
+  assert.deepEqual(pick(decide({ ...free, maxIdle: 1, roots: [busy('a'), left('b'), root('c')] })), ['start', 'b', 'scale-up']);
+});
+
+test('scale-up order: older than 7 days, just left, least recent, failed', () => {
+  const pool = [root('failed', { lastRun: 0, failed: true }), root('old'), root('older', { lastRun: NOW - 7_200_000 }), left('left'), root('stale', { lastRun: 0 })];
+  const order = [];
+  while (pool.length) {
+    const { name } = decide({ ...tight, roots: pool });
+    order.push(name);
+    pool.splice(pool.findIndex((item) => item.name === name), 1);
+  }
+  assert.deepEqual(order, ['stale', 'left', 'older', 'old', 'failed']);
+});
+
 test('a root whose last listener failed is tried after the others, but still when it is the only one', () => {
   const failed = root('a', { failed: true, lastRun: 0 });
   assert.equal(decide({ ...free, roots: [failed, root('b')] }).name, 'b');
@@ -81,12 +113,12 @@ test('maxRunning caps concurrent listeners: hold at the cap; a stale root starts
   assert.equal(decide({ ...free, maxRunning: 2, roots: [busy('a'), root('b'), root('c')] }).action, 'start');
 });
 
-test('listener end: a job wakes the loop, a short life or failed spawn does not, a self-update holds the root', () => {
-  assert.equal(listenerEnd(0, TICK_MS), 'done');
-  assert.equal(listenerEnd(1, TICK_MS), 'done');
-  assert.equal(listenerEnd(0, TICK_MS - 1), 'failed');
+test('listener end: a job wakes the loop; a short life, an error code or a failed spawn does not; a self-update holds the root', () => {
+  assert.equal(listenerEnd(0, MIN_JOB_MS), 'done');
+  assert.equal(listenerEnd(1, 3_600_000), 'failed');
+  assert.equal(listenerEnd(0, MIN_JOB_MS - 1), 'failed');
   assert.equal(listenerEnd(null, 0), 'failed');
-  for (const code of [3, 4]) assert.equal(listenerEnd(code, TICK_MS), 'updating');
+  for (const code of [3, 4]) assert.equal(listenerEnd(code, MIN_JOB_MS), 'updating');
 });
 
 test('an exit during a look causes exactly one more look; an exit during the sleep ends it', async () => {
@@ -120,7 +152,7 @@ test('config generator emits each seat pool from the contract', () => {
   for (const seat of FACTORY_RUNNERS) {
     const result = spawnSync(process.execPath, ['bin/factory-runner-scaler-config.mjs', seat.label, '/tmp/x.log'], { encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
-    const expected = { label: seat.label, jobGiB: seat.jobGiB, reserveGiB: seat.reserveGiB, maxLoadPerCpu: seat.maxLoadPerCpu, maxRunning: seat.maxRunning, log: '/tmp/x.log', instances: seat.instances.map((item) => ({ ...item })) };
+    const expected = { label: seat.label, jobGiB: seat.jobGiB, reserveGiB: seat.reserveGiB, maxLoadPerCpu: seat.maxLoadPerCpu, maxRunning: seat.maxRunning, maxIdle: seat.maxIdle, log: '/tmp/x.log', instances: seat.instances.map((item) => ({ ...item })) };
     assert.deepEqual(JSON.parse(result.stdout), JSON.parse(JSON.stringify(expected)));
   }
   assert.notEqual(spawnSync(process.execPath, ['bin/factory-runner-scaler-config.mjs', 'nope', '/tmp/x.log']).status, 0);

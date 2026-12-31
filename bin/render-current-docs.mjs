@@ -109,7 +109,7 @@ function renderCurrentState(facts) {
     new Set(instances.map((item) => item.name)).size !== instances.length ||
     runners.some((runner) => runner.instances.length === 0 || runner.instances[0].name !== runner.name ||
       !(runner.jobGiB > 0) || !(runner.reserveGiB >= 0) || !(runner.maxLoadPerCpu === undefined || runner.maxLoadPerCpu > 0) ||
-      !(runner.maxRunning === undefined || (Number.isInteger(runner.maxRunning) && runner.maxRunning >= 1 && runner.maxRunning <= runner.instances.length)))) {
+      [runner.maxRunning, runner.maxIdle].some((limit) => !(limit === undefined || (Number.isInteger(limit) && limit >= 1 && limit <= runner.instances.length))))) {
     throw new Error('工場runner instance集合が不正です');
   }
 

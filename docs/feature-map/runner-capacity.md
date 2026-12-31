@@ -6,14 +6,14 @@ Why: on 2026-11-08 the Owner directed parallel CI on existing factory hardware, 
 
 ## Pool (source of truth: `FACTORY_RUNNERS[]` in `lib/factory/deployment-contract.mjs`)
 
-| Seat label | Pool (instances, roots) | Basis | `jobGiB` / `reserveGiB` / `maxLoadPerCpu` / `maxRunning` |
+| Seat label | Pool (instances, roots) | Basis | `jobGiB` / `reserveGiB` / `maxLoadPerCpu` / `maxRunning` / `maxIdle` |
 | --- | --- | --- | --- |
-| `linux-workstation` (Rabbit, 24 logical, 30 GiB) | `factory-linux-rabbit-u`..`-u5`, `/home/factory-runner/actions-runner`, `-2`..`-5` | ~4 GiB largest job sample | 4 / 4 / none / pool |
-| `fox-linux` (WSL2 on Fox, 16 vCPU / 12 GiB cap) | `factory-linux-fox-u`..`-u4`, same roots as Rabbit | design 2026-12-29, see "Second Linux seat" | 4 / 4 / none / 2 |
-| `windows-native` (Fox, 32 logical, 61.6 GB) | `factory-windows-fox-u`..`-u8`, `C:\actions-runner-dotagents-u`, `-u2`..`-u8` | 1.86 GB private max per Lattice job (09:50-10:40 JST); reserve 12 GiB because the Owner's workloads page the host (see "Fox memory reserve"; per-job CPUs: see "Fox per-job CPU budget" | 3 / 12 / none (Windows has no load average) / 4 (`cpusPerJob` 8) |
-| `macos-native` (Mac M5, 10 logical, 24 GB, Owner laptop) | `factory-macos-m5-u`..`-u3`, `/Users/factory-runner/actions-runner`, `-2`, `-3` | one Lattice job tree 1.32 GB RSS (14:1x JST); laptop with swap in use, so 6 GiB stays for the Owner. Load: see "Mac load gate"; concurrency: see "Mac concurrency cap" | 3 / 6 / 1.0 / 1 |
+| `linux-workstation` (Rabbit, 24 logical, 60 GiB) | `factory-linux-rabbit-u`..`-u5`, `/home/factory-runner/actions-runner`, `-2`..`-5` | ~4 GiB largest job sample | 4 / 4 / none / pool / none |
+| `fox-linux` (WSL2 on Fox, 16 vCPU / 12 GiB cap) | `factory-linux-fox-u`..`-u4`, same roots as Rabbit | design 2026-12-29, see "Second Linux seat" | 4 / 4 / none / 2 / none |
+| `windows-native` (Fox, 32 logical, 61.6 GB) | `factory-windows-fox-u`..`-u8`, `C:\actions-runner-dotagents-u`, `-u2`..`-u8` | 1.86 GB private max per Lattice job (09:50-10:40 JST); reserve 12 GiB because the Owner's workloads page the host (see "Fox memory reserve"; per-job CPUs: see "Fox per-job CPU budget" | 3 / 12 / none (Windows has no load average) / 4 (`cpusPerJob` 8) / 1 |
+| `macos-native` (Mac M5, 10 logical, 24 GB, Owner laptop) | `factory-macos-m5-u`..`-u3`, `/Users/factory-runner/actions-runner`, `-2`, `-3` | one Lattice job tree 1.32 GB RSS (14:1x JST); laptop with swap in use, so 6 GiB stays for the Owner. Load: see "Mac load gate"; concurrency: see "Mac concurrency cap" | 3 / 6 / 1.0 / 1 / none |
 
-Pool size is only a ceiling; `maxRunning` (optional) lowers it without unregistering instances. The first instance keeps the existing name and root, so the existing registration and credentials stay.
+Pool size is only a ceiling; `maxRunning` (optional) lowers it without unregistering instances. `maxIdle` (optional) stops a `reconnect` while that many listeners are already idle: see "Reconnect after a job". The first instance keeps the existing name and root, so the existing registration and credentials stay.
 
 Mac load gate (2026-11-08 18:0x JST, Shiratsuru/Snow): the first natural Mac pair (17:34-17:54 JST) failed two Lattice latency tests (1000 ms daemon identity probe, 5000 ms beforeEach) while the Mac's 1-minute load average was 50-520 on 10 CPUs (Nextcloud FileProvider, fileproviderd, Spotlight, media analysis, ESET). The scaler had started u3 at CPU idle 0.349 because background-QoS daemons queue on the efficiency cores while the performance cores show idle; idle alone does not show the queue. A second/third Mac job therefore also needs the 1-minute load average per logical CPU <= 1.0 (no run queue on average). Sample 17:59 JST with one job: load 50-60, idle 0.06-0.10 → hold. Linux/Windows keep idle + memory only.
 
@@ -157,12 +157,23 @@ Rollback: delete the `ACTIONS_RUNNER_HOOK_JOB_COMPLETED` line from every root's 
 
 ## Function diagram
 
+```mermaid
+flowchart LR
+  contract["FACTORY_RUNNERS (deployment-contract.mjs)"] --> gen["factory-runner-scaler-config.mjs"]
+  gen -->|"seat config JSON"| main["runner-scaler.mjs main(): one look per tick or wake"]
+  main -->|"roots, CPU, load, memory"| decide["decide(): start one root or nothing"]
+  decide -->|"scale-up, reconnect or refresh"| start["startListener(): run --once"]
+  start -->|"exit code, seconds"| endOf["listenerEnd(): done, failed or updating"]
+  endOf -->|"done: early look"| main
+  start -->|"session, one job"| github["GitHub Actions"]
+```
+
 | Owner / function | Inputs | Output and state owned | Refusal / failure |
 | --- | --- | --- | --- |
-| Dotagents, `deployment-contract.mjs:FACTORY_RUNNERS` | Source edit | Seat label, full-CI flag, `jobGiB`, `reserveGiB`, optional `maxLoadPerCpu`, optional `maxRunning` (integer 1..pool), optional `cpusPerJob` (Fox: the job-started hook's `-CpusPerJob` default, equality tested), instances `{name, root}` | `render-current-docs` refuses empty/duplicate names, labels or instance names, non-positive sizes and a `maxRunning` outside 1..pool. |
-| Dotagents, `bin/factory-runner-scaler-config.mjs <label> <log>` | Contract | Scaler config JSON `{label, jobGiB, reserveGiB, maxLoadPerCpu?, maxRunning?, log, instances}` written by the host apply step to a root/admin-owned path | Unknown label: exit 1. |
-| Dotagents, `lib/factory/runner-scaler.mjs` (host copy: Rabbit/Mac `/usr/local/libexec/dotagents/factory-runner-scaler.mjs`, Fox `C:\ProgramData\dotagents\factory-tools\runner-scaler.mjs`; admin-owned) | Config path (argv); every 30 s: process table (Listener/Worker per root), `os.cpus()` deltas over >= 60 s, `os.loadavg()[0]` / logical CPUs, available memory, last run per root (newest `_diag` mtime, or the last tick that saw its listener) | Starts one listener (`<root>/bin/Runner.Listener run --once`, PATH from `<root>/.path`, own process group / own hidden console); never stops one; one JSON line per action and per listener exit, and one `hold` line whenever a scale-up is blocked (logged once per change of busy/running/gate). In-memory state only: last seen running per root. | Unregistered root (no `.runner`): never started. Spawn failure: logged, next tick re-decides from the process table. Scaler exit: listeners keep running and are adopted by the next scaler. |
-| `decide()` in the same module (pure, unit-tested) | Per root `{registered, running, busy, failed, lastRun}`, `cpuIdle`, `loadPerCpu`, `availGiB`, sizes, `maxLoadPerCpu`, `maxRunning`, now | `{action, name, reason, desired, gate}` (action = start or none; `gate` = first failed headroom check: `max` (busy already at the cap), `cpu-window`, `cpu-idle`, `load`, `memory`, or null) | See state diagram. |
+| Dotagents, `deployment-contract.mjs:FACTORY_RUNNERS` | Source edit | Seat label, full-CI flag, `jobGiB`, `reserveGiB`, optional `maxLoadPerCpu`, optional `maxRunning` (integer 1..pool), optional `maxIdle` (integer 1..pool), optional `cpusPerJob` (Fox: the job-started hook's `-CpusPerJob` default, equality tested), instances `{name, root}` | `render-current-docs` refuses empty/duplicate names, labels or instance names, non-positive sizes and a `maxRunning` or `maxIdle` outside 1..pool. |
+| Dotagents, `bin/factory-runner-scaler-config.mjs <label> <log>` | Contract | Scaler config JSON `{label, jobGiB, reserveGiB, maxLoadPerCpu?, maxRunning?, maxIdle?, log, instances}` written by the host apply step to a root/admin-owned path | Unknown label: exit 1. |
+| Dotagents, `lib/factory/runner-scaler.mjs` (host copy: Rabbit/Mac `/usr/local/libexec/dotagents/factory-runner-scaler.mjs`, Fox `C:\ProgramData\dotagents\factory-tools\runner-scaler.mjs`; admin-owned) | Config path (argv); every 30 s: process table (Listener/Worker per root), `os.cpus()` deltas over >= 60 s, `os.loadavg()[0]` / logical CPUs, available memory, last run per root (newest `_diag` mtime, or the last tick that saw its listener; under 90 s ago on a stopped root = it just left) | Starts one listener (`<root>/bin/Runner.Listener run --once`, PATH from `<root>/.path`, own process group / own hidden console); never stops one; one JSON line per action and per listener exit, and one `hold` line whenever a scale-up, or the reconnect of the root named in `left`, is blocked by a failed headroom check (logged once per change of busy/gate/left). In-memory state only: last seen running per root. | Unregistered root (no `.runner`): never started. Spawn failure: logged, next tick re-decides from the process table. Scaler exit: listeners keep running and are adopted by the next scaler. |
+| `decide()` in the same module (pure, unit-tested) | Per root `{registered, running, busy, failed, lastRun}`, `cpuIdle`, `loadPerCpu`, `availGiB`, sizes, `maxLoadPerCpu`, `maxRunning`, `maxIdle`, now | `{action, name, reason, desired, gate, left}` (action = start or none; `left` = the root that left last, under 90 s ago, or null; `gate` = first failed headroom check: `max` (busy already at the cap), `cpu-window`, `cpu-idle`, `load`, `memory`, or null) | See state diagram. |
 | Dotagents, `bin/linux-factory-runner-instances.sh` (Rabbit host apply by Sorin) | Contract, kite's `gh` (admin:org), sudo | Pool roots (copied layout + registration, token on stdin; every root's `.path` = the first root's), scaler file + config, `factory-runner-scaler.service` derived from the first runner unit (same hardening; `KillMode=process`, `Nice=10`, `CPUWeight=20`, `Restart=always`), old per-instance units disabled and removed only while idle, idle listeners recycled once before the scaler restart, profile v3 | Any old instance busy: exits 3 before disabling anything; rerun completes. Registration/readback failure stops; nothing registered is removed. |
 | Dotagents, `lib/factory/runner-profile.mjs` + `bin/factory-runner-profile.mjs` | `/etc/dotagents/factory-runner-profile.json` (root-owned) | Normalized `{mode, user, label, instances[{name, service, root}]}`; v1 = one instance, v2 = per-instance units (prefix of the pool), v3 = whole pool under `factory-runner-scaler.service` | Foreign identity, trial state, wrong instance list, writable/symlink: refuse. |
 | Dotagents, `bin/setup-linux-common.sh:ensure_github_actions_runner` + `verify_runner_rootless_docker` | Profile; `bin/factory-runner-docker.mjs config`; as factory-runner: socket owner and each pool root's `.env` | Every distinct service: User/Group/groups/NNP/capabilities/active (unchanged); then `factory-runner-dockerd.service` active with `User=factory-runner`, the socket is a socket owned by factory-runner, every pool root's `.env` has exactly one expected `DOCKER_HOST` and exactly one `HOME=<root>/home` (distinct per root); at least one pool instance online with the seat label | Any check failing: setup stops (message names `bin/linux-factory-runner-docker.sh`); it never starts, registers, relabels or repairs. Self-exit: run the apply. |
@@ -180,34 +191,55 @@ Rollback: delete the `ACTIONS_RUNNER_HOOK_JOB_COMPLETED` line from every root's 
 
 ## State diagram (one pool instance, as seen by the scaler)
 
-| From | Event / condition | To | Note |
+| State | Event | Next state | Note |
 | --- | --- | --- | --- |
 | unregistered | host apply registers the root | stopped | Only the admin step registers. |
-| stopped | `running < desired`; roots whose last listener failed within 1 h go last, then least-recent `lastRun` first | idle | start. A failed root is still started when no other root is stopped, so this cannot lock a seat |
+| stopped | `running < desired`. Start order: roots whose last listener failed within 1 h go last; then roots with `lastRun` older than 7 days, oldest first; then roots that left less than 90 s ago, latest first; then least-recent `lastRun` | idle | start (`scale-up`). A failed root is still started when no other root is stopped, so this cannot lock a seat |
+| stopped, left less than 90 s ago, not failed | headroom AND `running < cap` AND (no `maxIdle`, or `idle < maxIdle`) | idle | start (`reconnect`) of the root that left last, not of the first in the start order, also when another listener is idle: see "Reconnect after a job" |
 | stopped | headroom AND `running < cap` AND `running - busy <= 1` AND `lastRun` older than 7 days | idle | refresh: GitHub deletes self-hosted runners offline > 14 days. New roots (no `_diag`) refresh first. The extra listener stays until it has run one job |
 | idle | Runner.Worker appears | busy | |
 | busy | job ends | stopped | the listener runs with `--once`: it takes one job, deletes its session and exits by itself |
-| any | listener exits after living at least one tick (30 s), code not 3 or 4 | stopped | early look: wakes the one loop. Never two looks at a time; an exit during a look causes exactly one more look after it |
-| any | listener exits sooner, or the spawn fails | stopped (failed) | no early look, the next tick decides |
+| any | listener exits with code 0 after living at least 10 s (it ran a job) | stopped | early look: wakes the one loop. Never two looks at a time; an exit during a look causes exactly one more look after it |
+| any | listener exits sooner or with another code (not 3 or 4), or the spawn fails | stopped (failed) | no early look and no reconnect, the next tick decides |
 | idle / busy | listener exits with code 3 or 4 (self-update) | updating | the runner's script swaps `bin/` after the exit and does not restart the listener; this root is not started for 60 s, other roots may be |
 | updating | 60 s passed | stopped | |
 | idle, started without `--once` | host apply, no Runner.Worker | stopped | recycled once by the apply (Linux, Mac: SIGINT; Windows: ended with the task) |
 | idle | `running > desired` (headroom gone, or a refresh extra) | idle | no stop. The scaler never signals a listener: see "No stop signal" |
 
-`busy` = roots with a Runner.Worker. `headroom` = CPU idle >= 30 % (60 s window complete) AND (no `maxLoadPerCpu`, or 1-minute load average / logical CPUs <= `maxLoadPerCpu`) AND available memory >= `jobGiB + reserveGiB`. `cap = min(registered, maxRunning ?? registered)`; `desired = clamp(busy + (headroom ? 1 : 0), 1, cap)`; busy >= cap fails headroom with gate `max` (logged as a hold). One action per tick. Guards (named protection): a busy listener is never stopped (running job = data loss); at least one listener is wanted (Owner minimum); between a job's end and the next connection a seat can have none for some seconds, and jobs wait in GitHub's queue; the cap only withholds a start (protects the running jobs' CPU, the 2026-11-13 Mac and 2026-11-14 Fox failures) and frees by itself when the job ends. All leave by themselves: the job ends, or more load arrives.
+`busy` = roots with a Runner.Worker. `headroom` = CPU idle >= 30 % (60 s window complete) AND (no `maxLoadPerCpu`, or 1-minute load average / logical CPUs <= `maxLoadPerCpu`) AND available memory >= `(idle + 1) * jobGiB + reserveGiB`, `idle = running - busy` (every idle listener may take a job at any time). `cap = min(registered, maxRunning ?? registered)`; `desired = clamp(busy + (headroom ? 1 : 0), 1, cap)`; busy >= cap fails headroom with gate `max` (logged as a hold). One action per tick. Guards (named protection): a busy listener is never stopped (running job = data loss); at least one listener is wanted (Owner minimum); between a job's end and the next connection a seat can have none for some seconds, and jobs wait in GitHub's queue; the cap only withholds a start (protects the running jobs' CPU, the 2026-11-13 Mac and 2026-11-14 Fox failures) and frees by itself when the job ends. All leave by themselves: the job ends, or more load arrives.
 
 ### No stop signal (2026-12-30)
 
 Rule (Shiratsuru): **the scaler never stops a listener; every listener is started with `run --once` and leaves after its own job.** Cause: BellTeam run 52690997709, `bundled-swap` on `factory-linux-fox-u2`. The listener acknowledged the job at 06:03:34Z and logged `Running job` at 06:03:37Z; the scaler, seeing no `Runner.Worker` yet, sent the scale-down SIGINT at 06:03:37.136Z. SIGINT cancels an accepted job, no Worker ever started, and GitHub failed the job ten minutes later with `lost communication`. An accepted job is invisible in the process table for 2-3 s, and the runner has no "stop unless you have a job" command, so any idle check followed by a signal keeps this race.
 
-- Idle listeners stay at one at most without a stop: a start needs `running < desired` and `desired <= busy + 1`, and a finished listener is gone. A refresh can make it two.
-- Cost: an idle listener started with headroom is not withdrawn when headroom goes away, so at most one job (plus a refresh extra) can start without headroom. `maxRunning` stays the hard limit; after lowering it, extra listeners leave after their next job.
+- The number of listeners grows only by `scale-up` (`desired <= busy + 1`) and `refresh`; `reconnect` only puts back one that just left. After a peak several can be idle, at most `cap`; on a seat with `maxIdle` a reconnect never makes more than `maxIdle` (a refresh extra aside). It shrinks when a job ends without headroom, or with `maxIdle` listeners already idle.
+- Cost: idle listeners are not withdrawn when headroom goes away, so up to `cap` jobs (`windows-native`: one, plus a refresh extra) can start without a new check. Memory is checked when a listener starts, not when it takes a job. `maxRunning` stays the hard limit; after lowering it, extra listeners leave after their next job.
 - Cost: every replacement needs headroom. With CPU idle under 30 % each job that ends lowers the parallelism, down to one, until headroom is back; queue times on Rabbit and Fox can grow under load.
-- Cost: after each job the next listener needs a few seconds to connect; up to one tick (30 s) more for a listener adopted from an earlier scaler or a job shorter than one tick.
-- Starts rotate through the pool, least recent first. A seat can lose a registration only if it gets fewer jobs in 14 days than it has stopped roots; the host apply registers it again.
+- Cost: after each job the next listener needs a few seconds to connect; up to one tick (30 s) more for a listener adopted from an earlier scaler.
+- The same roots are used again and again; a stopped root gets its turn after 7 days (first in the start order, or `refresh`). A seat can lose a registration only if it gets fewer jobs in the 7 days after that than it has stale roots; the host apply registers it again.
 - The scaler logs one `exit` line per listener it started (`name`, `code`, `seconds`): repeated short exits show a dropped `--once`, a deleted registration or broken files.
 - `--once` prints a deprecation notice in favour of `--ephemeral`, which needs a new registration token per job; the scaler holds no token. If a runner release drops `--once`, listeners end at once (short `exit` lines): keep the installed runner version until this is redesigned.
 - Host applies still signal idle listeners while installing (`pkill -INT`); that keeps the residual risk named under "Order per host".
+
+### Reconnect after a job (2026-12-31)
+
+Rule: **a root whose listener has just left is started again at once while the host has headroom, even when another listener is idle; on `windows-native` and `fox-linux` only when no other listener is idle.** Cause (Enikk, chart `ci-lost-job-assignment-20261231/t1`): for up to about 75 s after a listener deleted its session, GitHub still assigns new jobs to that runner. The idle listeners do not get such a job; GitHub assigns it again after about 77 s (152 s after two misses) and cancels it after several misses (run 52922928426). A job that `needs:` another one is created in the second its parent's listener leaves, so it is hit most.
+
+Evidence, Rabbit, 2026-12-28 to 12-31, GitHub incident excluded; "lost" = started 76-79, 151-155 or 226-232 s after creation, compared with jobs started within 8 s:
+
+| When the job was created | Lost |
+| --- | --- |
+| no runner had left in the last 75 s (or in the next second) | 4 of 712 |
+| at least one had, and stayed away 10 s or more after the job was created | 100 of 291 |
+| the last one left 75-100 s before, a listener was idle | 0 of 26 |
+| at least one had left, and every one of them was back or came back within 10 s (since `--once`) | 0 of 6 |
+
+When a root that had left connected again, the waiting job reached it 0-1 s after its new session although another listener was idle (12-30 11:48:11Z, 12-31 04:29:27Z, 07:34:34Z). Before this rule the scaler answered 268 listener exits with nothing (189), another root (59, five more were held) or the same root (15).
+
+- `windows-native` has `maxIdle: 1` (Shiratsuru, 2026-12-31): Fox's Windows memory is shared with the Owner's own work (ComfyUI alone held about 45 GB on 2026-11-08, and CI jobs then failed on timeouts), so several idle listeners could all take jobs after that work has filled the memory. The lost assignments that remain there, when a listener leaves while another is idle, are accepted.
+- `fox-linux` behaves the same without a setting: a second listener beside an idle one needs (1 + 1) * 4 + 4 = 12 GiB available, and the whole VM has 12 GiB. Its lost assignments are accepted too (Shiratsuru, 2026-12-31).
+- Left over: a listener that ends without headroom is not put back until headroom returns (30 of 5487 logged samples on Rabbit had CPU idle under 30 %), a self-update holds its root for 60 s, and 4 losses had no departure before them (not explained). A lost job then waits for GitHub's next assignment as before.
+- Not chosen: `--ephemeral` / JIT runners (GitHub forgets the runner at once, but each job needs a registration made with an organisation admin credential, which the jobs' own user must not hold); listeners that never leave (no loss, but the number of listeners would no longer follow the load).
 
 Available memory: Linux `os.freemem()` (MemAvailable), Windows `os.freemem()` (available physical), macOS `kern.memorystatus_level` (the system's memory-free percentage, as `memory_pressure` prints) × physical memory; `vm_stat` free + inactive pages miss compressible memory (2026-11-08 14:1x JST, one Lattice job running: 5 GiB by pages vs 42 % = 10 GiB free, 5 GiB swap in use).
 
@@ -229,12 +261,23 @@ The detached rules assume one job at a time (Mac `maxRunning: 1`).
 
 ## Data flow
 
+```mermaid
+flowchart LR
+  config["host config JSON"] --> look["one look"]
+  os["process table, CPU times, load, memory"] --> look
+  diag["<root>/_diag mtime = lastRun"] --> look
+  look -->|"root to start"| listener["Runner.Listener of that root"]
+  listener -->|"exit: failed / updating / lastRun"| look
+  look -->|"start, hold, exit, error lines"| log["scaler log"]
+  listener <-->|"session, job"| github["GitHub Actions"]
+```
+
 | Stage | Producer → consumer | Transform / state | Failure behavior |
 | --- | --- | --- | --- |
 | Contract | `FACTORY_RUNNERS` → `factory-current-state.md`, profile parser, scaler config generator, apply scripts, tests | names/roots/sizes | Tests compare the PowerShell maps with the contract. |
-| Config | generator → admin-owned JSON next to the scaler | label, sizes, `maxRunning`, log path, instances | Scaler refuses a config without instances. |
+| Config | generator → admin-owned JSON next to the scaler | label, sizes, `maxRunning`, `maxIdle`, log path, instances | Scaler refuses a config without instances. |
 | Load sample | OS → scaler | CPU idle fraction (>= 60 s window), 1-minute load average per logical CPU, available GiB, process table (`ps -A -o pid=,args=`; Windows CIM `Win32_Process` ExecutablePath) mapped to roots by path prefix | Sample failure: tick skipped. |
-| Decision | `decide()` → action | start/stop one root | none |
+| Decision | `decide()` → action | start one root | none |
 | Action log | scaler → `<log>` | `{at, action, name, reason, busy, running, desired, gate, cpuIdle, loadPerCpu, availGiB}`; action `hold` = scale-up blocked by `gate` | Write failure ignored (logged to stderr). |
 | Registration | Rabbit `gh` / Fox admin broker pipe / Rabbit `gh` → ssh → Mac sudo stdin → `config.*` as factory-runner | token never on disk, argv or log | same as before |
 | Docker env and HOME | apply → each pool root's `.env` → Listener (read at start) → job process environment | `DOCKER_HOST=unix:///run/factory-runner-docker/docker.sock` and `HOME=<root>/home` (non-secret) | A listener not restarted since the apply has the old environment (no `DOCKER_HOST`, shared HOME); the apply recycles idle ones and reports exit 3 if a Worker runs. |
@@ -253,11 +296,11 @@ Order per host: (1) register the new pool roots while the existing listeners kee
 - Mac umask (Trina, o5b; idle preferred): `bin/mac-factory-runner-pool.sh` as before (token on stdin only for an unregistered root). It rewrites the plist (`Umask` 18), restarts the scaler, stops idle listeners; exit 3 means a Worker kept the recycle pending, rerun when idle. Readback: `plutil -p /Library/LaunchDaemons/com.kitepon.factory-runner-scaler.plist | grep -i umask` shows 18; in a job on `[self-hosted, factory, macos-native]` `umask` prints `0022` and `mkdir x && stat -f %Lp x` prints 755; `stat -f %Lp /Users/factory-runner/actions-runner*` still 700. Rollback: set `Umask` back to 63 in the script (revert the PR), rerun the apply.
 - Fox (Owner + Approval Box): `windows-factory-runner-instances.ps1 -Mode Apply`. Rollback: restore the previous entry/run/hook (SHA-256 printed by `-Mode Inspect`), restart the task while idle.
 - Mac (Trina, CI host apply; root through the mediated sudo): `bin/mac-factory-runner-pool.sh` with the token on stdin. It also installs the orphan reaper and its two hook entries; idle listeners are restarted so they see them. Rollback: unload the scaler plist while idle, reload the old plist (kept as `.disabled`).
-- Acceptance: per host, from the scaler log under natural load, one scale-up past 1 and, after the jobs end, one listener left with no stop signal. No manual CI dispatch.
+- Acceptance: per host, from the scaler log under natural load, one scale-up past 1 and no stop signal. On Rabbit also: of about 30 natural jobs created within 75 s after a listener left, none is lost (before: 100 of 291; "lost" as in "Reconnect after a job"). Seats with accepted losses (`windows-native`, `fox-linux`) are left out of that count. No manual CI dispatch.
 
 ## Verification
 
-- `tests/factory-reporter/runner-scaler.test.mjs`: `decide()` (scale up, headroom gates incl. the load gate and its `gate` name, max, `maxRunning` cap, minimum 1, no stop action, LRU, failed roots last, refresh), listener end, loop wake, sampling parsers, config generator.
+- `tests/factory-reporter/runner-scaler.test.mjs`: `decide()` (scale up, headroom gates incl. the load gate and its `gate` name, max, `maxRunning` cap, minimum 1, no stop action, start order, failed roots last, refresh, reconnect), listener end, loop wake, sampling parsers, config generator.
 - `tests/install/runner-profile.test.mjs`: v1/v2/v3 parse; partial/foreign refused.
 - `tests/install/linux-runner-registration.sh`: setup checks every service and needs one instance online.
 - `tests/install/runner-docker.test.mjs`: `set-env` (one `DOCKER_HOST`, others kept, idempotent), `has-env` (missing/wrong/shared/duplicate refused), distinct HOMEs for every contract root and bad roots refused, the socket path and unit text (own runtime dir, no `NoNewPrivileges`, no group), subuid allocation (after existing ranges, existing range left alone), CLI refusals. `tests/install/linux-runner-registration.sh` also covers the setup check: daemon stopped, socket owned by another user or not a socket, one root without `DOCKER_HOST`, a root with no HOME or the shared one.
