@@ -109,6 +109,10 @@ const RETRY_BASE_MS = 100;
 const RETRY_MAX_MS = 60_000;
 // BugHubから応答を受け取れなかった保留。応答があって断られた保留（http-*）とは分けて数える。
 const UNREACHABLE_REASONS = ['timeout', 'network'];
+// 認証仲介は入れ替えの間だけ不在になる。毎時1回の送信がそれに当たらないよう、同じ実行で送り直す（docs/feature-map/delivery.md「In-run resend」）。
+const RESEND_WAIT_MS = Number(process.env.DOTAGENTS_FACTORY_RESEND_WAIT_MS) || RETRY_MAX_MS; // 上書きは試験用
+const RESEND_PASSES = 3;
+const RESEND_BUDGET_MS = 4 * 60_000; // 滞留が多い停電時は送り直しを打ち切り、次の毎時の収集を塞がない
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
 
 function diagnostic(message) { process.stderr.write(`[factory-reporter-${WIRE.major}] ${message}\n`); }
@@ -157,7 +161,7 @@ function envelope(bytes, acknowledgements) { return acknowledgements ? Buffer.fr
 function decode(stored) { let parsed; try { parsed = JSON.parse(UTF8.decode(stored)); } catch { throw new Error('malformed'); } if (parsed?.schema_version !== WIRE.outboxSchema) { WIRE.validateReport(parsed, stored); return { bytes: stored, report: parsed, acknowledgements: null }; } exact(parsed, ['schema_version', 'report_id', 'report_base64', 'acknowledgements'], 'outbox envelope'); if (typeof parsed.report_base64 !== 'string') throw new Error('malformed'); const bytes = Buffer.from(parsed.report_base64, 'base64'); if (bytes.toString('base64') !== parsed.report_base64) throw new Error('malformed'); let report; try { report = JSON.parse(UTF8.decode(bytes)); } catch { throw new Error('malformed'); } WIRE.validateReport(report, bytes); if (report.report_id !== parsed.report_id) throw new Error('malformed'); return { bytes, report, acknowledgements: WIRE.validateAcknowledgements(parsed.acknowledgements, parsed.report_id) }; }
 async function enqueue(loc, bytes, id, acknowledgements) { await ensureState(loc); await expire(loc); const name = `${id}.json`; const target = join(loc.outbox, name); const stored = envelope(bytes, acknowledgements); try { const existing = await readFile(target); if (Buffer.compare(existing, stored) === 0) return { duplicate: true }; throw new Error('report_id collision: 既存outbox本文と一致しません（既存は保持）'); } catch (error) { if (error?.code !== 'ENOENT') throw error; } const current = await stats(loc); if (current.count >= MAX_QUEUE_ITEMS || current.bytes + stored.length > MAX_QUEUE_BYTES) throw new Error('outbox上限超過: 既存queueを保持したまま新規reportを拒否しました'); const temporary = join(loc.outbox, `.${name}.${randomUUID()}.tmp`); try { await writeFile(temporary, stored, { flag: 'wx', mode: 0o600 }); ownerOnlyAcl(temporary); await rename(temporary, target); ownerOnlyAcl(target); } finally { await rm(temporary, { force: true }); } return { duplicate: false }; }
 async function retryInfo(loc, name) { try { const value = JSON.parse(await readFile(join(loc.retry, name), 'utf8')); return Number.isSafeInteger(value.attempt) && Number.isFinite(value.next_retry_at) ? value : null; } catch { return null; } }
-async function postpone(loc, name, prior) { const attempt = Math.min((prior?.attempt || 0) + 1, 16); const next_retry_at = Date.now() + Math.min(RETRY_BASE_MS * 2 ** (attempt - 1), RETRY_MAX_MS); const path = join(loc.retry, name); await writeFile(path, JSON.stringify({ attempt, next_retry_at }), { mode: 0o600 }); ownerOnlyAcl(path); }
+async function postpone(loc, name, prior) { const attempt = Math.min((prior?.attempt || 0) + 1, 16); const next_retry_at = Date.now() + Math.min(RETRY_BASE_MS * 2 ** (attempt - 1), RETRY_MAX_MS); const path = join(loc.retry, name); await writeFile(path, JSON.stringify({ attempt, next_retry_at }), { mode: 0o600 }); ownerOnlyAcl(path); return next_retry_at; }
 async function withLock(loc, fn) { try { await mkdir(loc.lock); } catch (error) { if (error?.code !== 'EEXIST') throw error; let stale = false; try { const pid = Number((await readFile(join(loc.lock, 'pid'), 'utf8')).trim()); try { process.kill(pid, 0); } catch (probe) { stale = probe?.code === 'ESRCH'; } } catch {} if (!stale) throw new Error('送信処理はすでに実行中です'); await rm(loc.lock, { recursive: true, force: true }); await mkdir(loc.lock); } ownerOnlyAcl(loc.lock); const pid = join(loc.lock, 'pid'); await writeFile(pid, String(process.pid), { mode: 0o600 }); ownerOnlyAcl(pid); try { return await fn(); } finally { await rm(loc.lock, { recursive: true, force: true }); } }
 const secretCacheFile = (loc) => join(loc.stateDir, 'credential-cache.json');
 async function credential(config, loc) { let token; try { token = (await readFile(config.reporting.credential_file, 'utf8')).trim(); } catch (error) { throw new Error(`credential fileを読めません (${error.code || error.message})`); } if (!token) throw new Error('credential fileが空です'); return resolveSecretCached(token, { cacheFile: secretCacheFile(loc) }); } // 中身が`op://`参照の時だけ1Passwordから読み、同じ参照の間は読み直さない（任意）。
@@ -278,10 +282,12 @@ async function flushQueue(config, token, loc) {
   let ackFailed = 0;
   let unreachable = 0;
   let heldObservationReports = 0;
+  let nextRetryAt = 0;
   for (const entry of await entries(loc)) {
     const retry = await retryInfo(loc, entry.name);
     if (retry && retry.next_retry_at > Date.now()) {
       deferred += 1;
+      nextRetryAt = Math.max(nextRetryAt, retry.next_retry_at);
       continue;
     }
     const result = await postOne(config, token, loc, entry);
@@ -296,7 +302,7 @@ async function flushQueue(config, token, loc) {
       await moveDead(loc, entry, result.reason);
       deadLettered += 1;
     } else {
-      await postpone(loc, entry.name, retry);
+      nextRetryAt = Math.max(nextRetryAt, await postpone(loc, entry.name, retry));
       retained += 1;
       if (result.reason === 'ack-failed') ackFailed += 1;
       if (UNREACHABLE_REASONS.includes(result.reason)) unreachable += 1;
@@ -304,7 +310,25 @@ async function flushQueue(config, token, loc) {
       if (/^(?:fragment-)?http-40[13]$/.test(result.reason)) await dropSecretCache(secretCacheFile(loc));
     }
   }
-  return { sent, retained, dead_lettered: deadLettered, deferred, ack_failed: ackFailed, unreachable, ...(heldObservationReports ? { held_observation_reports: heldObservationReports } : {}) };
+  return { outcome: { sent, retained, dead_lettered: deadLettered, deferred, ack_failed: ackFailed, unreachable, ...(heldObservationReports ? { held_observation_reports: heldObservationReports } : {}) }, nextRetryAt };
+}
+
+async function flushWithResend(config, token, loc) {
+  const started = Date.now();
+  let { outcome, nextRetryAt } = await withLock(loc, () => flushQueue(config, token, loc));
+  for (let pass = 0; pass < RESEND_PASSES && config.reporting.via_module && outcome.unreachable > 0; pass += 1) {
+    const due = Math.max(Date.now() + RESEND_WAIT_MS, nextRetryAt);
+    if (due - started > RESEND_BUDGET_MS) break;
+    diagnostic(`応答がないため${Math.round((due - Date.now()) / 1000)}秒後に送り直します (${pass + 1}/${RESEND_PASSES})`);
+    // timerは壁時計より僅かに早く起き得る。期限前に起きるとdeferredになり送り直せない。
+    while (Date.now() < due) await new Promise((resolveWait) => setTimeout(resolveWait, due - Date.now()));
+    const next = await withLock(loc, () => flushQueue(config, token, loc));
+    // queueから出る件数は全passの合計、残る件数は最後のpassの値。
+    const held = (outcome.held_observation_reports ?? 0) + (next.outcome.held_observation_reports ?? 0);
+    outcome = { ...next.outcome, sent: outcome.sent + next.outcome.sent, dead_lettered: outcome.dead_lettered + next.outcome.dead_lettered, ...(held ? { held_observation_reports: held } : {}) };
+    nextRetryAt = next.nextRetryAt;
+  }
+  return outcome;
 }
 
 async function flushReports(config, loc) {
@@ -315,7 +339,7 @@ async function flushReports(config, loc) {
   }
   await ensureState(loc);
   const token = config.reporting.via_module ? null : await credential(config, loc);
-  const outcome = await withLock(loc, () => flushQueue(config, token, loc));
+  const outcome = await flushWithResend(config, token, loc);
   const failed = outcome.retained > 0 || outcome.dead_lettered > 0 || outcome.deferred > 0 || outcome.ack_failed > 0 || (outcome.held_observation_reports ?? 0) > 0;
   emit({ ok: !failed, command, reporting_enabled: true, ...outcome, ...(await stats(loc)) });
   if (failed) {

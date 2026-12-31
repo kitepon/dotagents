@@ -52,7 +52,7 @@ retryはattempt最大16、100 msから指数増加し最大60秒。日時未到�
 
 ## In-run resend when the auth module is away
 
-With `reporting.via_module`, every send goes through the main-server auth module, which is absent for a short time whenever its container is recreated (32s on 2026-12-31 19:17 JST). The scheduled run is hourly, so a single pass loses that hour. `flush` therefore repeats the queue pass inside the same process when the previous pass had at least one entry with no response (`unreachable > 0`: module absent, ssh failure, timeout). No port, wire, config or receipt change. Resending is the existing timeout case: same bytes and report ID, fresh `x-factory-sent-at`. Controlled one-shot reports are held on their first failure and are never resent. `sent` and `dead_lettered` are summed over passes; the other counts are those of the last pass. Worst added run time is 3 minutes plus the request timeouts, inside the hourly interval. Hosts without `via_module` behave as before.
+With `reporting.via_module`, every send goes through the main-server auth module, which is absent for a short time whenever its container is recreated (32s on 2026-12-31 19:17 JST). The scheduled run is hourly, so a single pass loses that hour. `flush` therefore repeats the queue pass inside the same process when the previous pass had at least one entry with no response (`unreachable > 0`: module absent, ssh failure, timeout). No port, wire, config or receipt change. Resending is the existing timeout case: same bytes and report ID, fresh `x-factory-sent-at`. Controlled one-shot reports are held on their first failure and are never resent. `sent`, `dead_lettered` and `held_observation_reports` are summed over passes (their entries leave the outbox); the other counts are those of the last pass. An extra pass starts only if it begins within 240s of the start of `flush`, so a large backlog during a long outage does not block the next hourly run. Hosts without `via_module` behave as before.
 
 ### Auth gap: function
 
@@ -79,10 +79,12 @@ flowchart LR
 | --- | --- | --- |
 | pass running | pass ends with `unreachable = 0` | report outcome (unchanged rules) |
 | pass running | pass ends with `unreachable > 0`, `via_module`, fewer than 3 extra passes done | waiting (flush lock released) |
-| waiting | 60s elapsed (= `RETRY_MAX_MS`, so every retry record is due) | pass running |
+| pass running | the next pass could not begin within the 240s budget | report outcome, originals kept |
+| waiting | the wall clock reaches both now+60s and the latest `next_retry_at` | pass running |
 | pass running | pass ends with `unreachable > 0` after the 3rd extra pass | exit 1, originals kept, next hourly run resends |
 | waiting | process killed | originals and retry records remain; the next run resends |
-| waiting | another flush takes the lock | the next pass fails as already sending (exit 1); that flush owns delivery |
+| waiting | another flush still holds the lock when the wait ends | the next pass fails as already sending (exit 1); that flush owns delivery |
+| waiting | another flush ran and released the lock | the next pass reads what is left (an empty outbox ends with exit 0) |
 
 ## v9の分割と限定一回観測
 
