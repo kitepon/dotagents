@@ -97,6 +97,37 @@ The organization readback (runner names, status, labels) is done by the CI host 
 
 Protection of the hook (privilege escalation, secret exposure): the hook has no check of its own. The folder must not be writable by ordinary users, so that nobody can plant the script or a neighbour where it is absent. **The Fox host owner removes the `Users` create right on `C:\ProgramData\fox-wsl-ci`.**
 
+## Job-end workspace cleanup (linux-workstation)
+
+Why: a slot keeps a job's workspace until the same repository is checked out there again, and `actions/checkout` sets `gc.auto=0`, so packs pile up. On 2026-12-31 Rabbit's root disk fell to 3.5 GB free: 52.6 GB of workspaces, 21.0 GB of it `.git`. After a job ends, its workspace holds only `.git`.
+
+Contract: every pool root's `.env` has `ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/local/libexec/dotagents/factory-runner-job-completed.sh` (source `lib/factory/linux-runner-job-completed.sh`, root:root 0755). The runner runs it as `factory-runner`, as the job's last post step (registered before the actions' post steps, which are a stack, so caches are saved first). It **always exits 0**: a non-zero hook fails the job. `fox-linux`, Mac and Windows are unchanged.
+
+### Function diagram
+
+| Function | Input | Output / state owned | Refusal / failure |
+| --- | --- | --- | --- |
+| hook | `GITHUB_WORKSPACE` (set by the runner) | The job's own workspace: every entry except a top-level `.git` directory removed (`chmod -R u+w` first; symlinks are removed, never followed) | Resolved path is not `/home/factory-runner/actions-runner[-N]/_work/<repo>/<repo>`: warning, nothing removed. An entry that cannot be removed (files of a non-root container user, owned by a subuid): warning, the rest is removed |
+| hook | `.git` | `git gc --auto` in the foreground with `gc.auto=6700`, `gc.autoPackLimit=10`, prune and reflog expiry `now`; 600 s bound | gc fails or times out: `.git` is removed (a cache; the next checkout clones again), warning |
+| `linux-factory-runner-instances.sh` (workstation only) | contract pool roots | Installs the hook file, then writes the one line into each root's `.env` (others kept, idempotent). Listeners run `--once`, so each reads it at its next start; the existing recycle covers idle ones | A root's `.env` cannot be written: the apply stops; rerun completes |
+
+Data flow: runner -> `GITHUB_WORKSPACE` -> hook -> that directory only. No state of its own. `_tool`, `_actions`, the per-root `home`, the Docker data and other roots' `_work` are never addressed.
+
+### State diagram (one workspace)
+
+| From | Event | To |
+| --- | --- | --- |
+| absent / only `.git` | checkout in a job | full (checkout resets the worktree from `.git`, then fetches) |
+| full | job ends (success, failure, cancel) | only `.git` (or empty when the job had no top-level `.git`) |
+| full | hook refuses, or removal partly fails | full / partial; the next checkout cleans it |
+| full | runner or host dies before the hook | full until the next job of that repository in that slot |
+| only `.git`, more than 10 packs | job ends | only `.git`, repacked |
+| only `.git` | gc fails or times out | empty |
+
+Limits: a checkout into a subdirectory (`path:`) has no top-level `.git`, so it is cloned again each job. `.git/lfs` and `.git/modules` are not pruned by gc.
+
+Rollback: delete the `ACTIONS_RUNNER_HOOK_JOB_COMPLETED` line from every root's `.env` and stop idle listeners. Keep the hook file until no listener started with the line is alive (a missing hook file fails jobs).
+
 ## Function diagram
 
 | Owner / function | Inputs | Output and state owned | Refusal / failure |
