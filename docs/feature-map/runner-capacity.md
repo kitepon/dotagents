@@ -157,12 +157,23 @@ Rollback: delete the `ACTIONS_RUNNER_HOOK_JOB_COMPLETED` line from every root's 
 
 ## Function diagram
 
+```mermaid
+flowchart LR
+  contract["FACTORY_RUNNERS (deployment-contract.mjs)"] --> gen["factory-runner-scaler-config.mjs"]
+  gen -->|"seat config JSON"| main["runner-scaler.mjs main(): one look per tick or wake"]
+  main -->|"roots, CPU, load, memory"| decide["decide(): start one root or nothing"]
+  decide -->|"scale-up, reconnect or refresh"| start["startListener(): run --once"]
+  start -->|"exit code, seconds"| endOf["listenerEnd(): done, failed or updating"]
+  endOf -->|"done: early look"| main
+  start -->|"session, one job"| github["GitHub Actions"]
+```
+
 | Owner / function | Inputs | Output and state owned | Refusal / failure |
 | --- | --- | --- | --- |
 | Dotagents, `deployment-contract.mjs:FACTORY_RUNNERS` | Source edit | Seat label, full-CI flag, `jobGiB`, `reserveGiB`, optional `maxLoadPerCpu`, optional `maxRunning` (integer 1..pool), optional `maxIdle` (integer 1..pool), optional `cpusPerJob` (Fox: the job-started hook's `-CpusPerJob` default, equality tested), instances `{name, root}` | `render-current-docs` refuses empty/duplicate names, labels or instance names, non-positive sizes and a `maxRunning` or `maxIdle` outside 1..pool. |
 | Dotagents, `bin/factory-runner-scaler-config.mjs <label> <log>` | Contract | Scaler config JSON `{label, jobGiB, reserveGiB, maxLoadPerCpu?, maxRunning?, maxIdle?, log, instances}` written by the host apply step to a root/admin-owned path | Unknown label: exit 1. |
 | Dotagents, `lib/factory/runner-scaler.mjs` (host copy: Rabbit/Mac `/usr/local/libexec/dotagents/factory-runner-scaler.mjs`, Fox `C:\ProgramData\dotagents\factory-tools\runner-scaler.mjs`; admin-owned) | Config path (argv); every 30 s: process table (Listener/Worker per root), `os.cpus()` deltas over >= 60 s, `os.loadavg()[0]` / logical CPUs, available memory, last run per root (newest `_diag` mtime, or the last tick that saw its listener; under 90 s ago on a stopped root = it just left) | Starts one listener (`<root>/bin/Runner.Listener run --once`, PATH from `<root>/.path`, own process group / own hidden console); never stops one; one JSON line per action and per listener exit, and one `hold` line whenever a scale-up, or the reconnect of the root named in `left`, is blocked by a failed headroom check (logged once per change of busy/gate/left). In-memory state only: last seen running per root. | Unregistered root (no `.runner`): never started. Spawn failure: logged, next tick re-decides from the process table. Scaler exit: listeners keep running and are adopted by the next scaler. |
-| `decide()` in the same module (pure, unit-tested) | Per root `{registered, running, busy, failed, lastRun}`, `cpuIdle`, `loadPerCpu`, `availGiB`, sizes, `maxLoadPerCpu`, `maxRunning`, `maxIdle`, now | `{action, name, reason, desired, gate}` (action = start or none; `gate` = first failed headroom check: `max` (busy already at the cap), `cpu-window`, `cpu-idle`, `load`, `memory`, or null) | See state diagram. |
+| `decide()` in the same module (pure, unit-tested) | Per root `{registered, running, busy, failed, lastRun}`, `cpuIdle`, `loadPerCpu`, `availGiB`, sizes, `maxLoadPerCpu`, `maxRunning`, `maxIdle`, now | `{action, name, reason, desired, gate, left}` (action = start or none; `left` = the root that left last, under 90 s ago, or null; `gate` = first failed headroom check: `max` (busy already at the cap), `cpu-window`, `cpu-idle`, `load`, `memory`, or null) | See state diagram. |
 | Dotagents, `bin/linux-factory-runner-instances.sh` (Rabbit host apply by Sorin) | Contract, kite's `gh` (admin:org), sudo | Pool roots (copied layout + registration, token on stdin; every root's `.path` = the first root's), scaler file + config, `factory-runner-scaler.service` derived from the first runner unit (same hardening; `KillMode=process`, `Nice=10`, `CPUWeight=20`, `Restart=always`), old per-instance units disabled and removed only while idle, idle listeners recycled once before the scaler restart, profile v3 | Any old instance busy: exits 3 before disabling anything; rerun completes. Registration/readback failure stops; nothing registered is removed. |
 | Dotagents, `lib/factory/runner-profile.mjs` + `bin/factory-runner-profile.mjs` | `/etc/dotagents/factory-runner-profile.json` (root-owned) | Normalized `{mode, user, label, instances[{name, service, root}]}`; v1 = one instance, v2 = per-instance units (prefix of the pool), v3 = whole pool under `factory-runner-scaler.service` | Foreign identity, trial state, wrong instance list, writable/symlink: refuse. |
 | Dotagents, `bin/setup-linux-common.sh:ensure_github_actions_runner` + `verify_runner_rootless_docker` | Profile; `bin/factory-runner-docker.mjs config`; as factory-runner: socket owner and each pool root's `.env` | Every distinct service: User/Group/groups/NNP/capabilities/active (unchanged); then `factory-runner-dockerd.service` active with `User=factory-runner`, the socket is a socket owned by factory-runner, every pool root's `.env` has exactly one expected `DOCKER_HOST` and exactly one `HOME=<root>/home` (distinct per root); at least one pool instance online with the seat label | Any check failing: setup stops (message names `bin/linux-factory-runner-docker.sh`); it never starts, registers, relabels or repairs. Self-exit: run the apply. |
@@ -180,7 +191,7 @@ Rollback: delete the `ACTIONS_RUNNER_HOOK_JOB_COMPLETED` line from every root's 
 
 ## State diagram (one pool instance, as seen by the scaler)
 
-| From | Event / condition | To | Note |
+| State | Event | Next state | Note |
 | --- | --- | --- | --- |
 | unregistered | host apply registers the root | stopped | Only the admin step registers. |
 | stopped | `running < desired`. Start order: roots whose last listener failed within 1 h go last; then roots with `lastRun` older than 7 days, oldest first; then roots that left less than 90 s ago, latest first; then least-recent `lastRun` | idle | start (`scale-up`). A failed root is still started when no other root is stopped, so this cannot lock a seat |
@@ -249,6 +260,17 @@ The script acts only when run as `factory-runner`; as any other user it exits 0 
 The detached rules assume one job at a time (Mac `maxRunning: 1`).
 
 ## Data flow
+
+```mermaid
+flowchart LR
+  config["host config JSON"] --> look["one look"]
+  os["process table, CPU times, load, memory"] --> look
+  diag["<root>/_diag mtime = lastRun"] --> look
+  look -->|"root to start"| listener["Runner.Listener of that root"]
+  listener -->|"exit: failed / updating / lastRun"| look
+  look -->|"start, hold, exit, error lines"| log["scaler log"]
+  listener <-->|"session, job"| github["GitHub Actions"]
+```
 
 | Stage | Producer → consumer | Transform / state | Failure behavior |
 | --- | --- | --- | --- |
