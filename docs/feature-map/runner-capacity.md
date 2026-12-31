@@ -155,6 +155,62 @@ Apply and readback (Rabbit): `bin/linux-factory-runner-instances.sh` as below; t
 
 Rollback: delete the `ACTIONS_RUNNER_HOOK_JOB_COMPLETED` line from every root's `.env` and stop idle listeners. Keep the hook file until no listener started with the line is alive (a missing hook file fails jobs).
 
+## Scaler unit `/tmp` (linux-workstation)
+
+Why: the Rabbit scaler unit had `PrivateTmp=yes` and `KillMode=process`. Stopping it deleted its private `/tmp` while listeners and jobs lived on in that mount namespace, so every `mkdtemp` failed with ENOENT (kitepon.dev run 52940508870, 2026-12-31). The `/tmp` of a job must outlive the unit, and jobs still must not see the host's `/tmp` (Rabbit is also a desktop).
+
+Contract (`linux-factory-runner-instances.sh`, workstation only; written on every apply, so an installed unit gets it too):
+
+- `/etc/tmpfiles.d/factory-runner-tmp.conf`: `d /var/lib/factory-runner-tmp 0750 root factory-runner -` (no other user can enter), `tmp` and `var-tmp` in it (1777 root:root, age `1d`, four times the default 6 h job timeout), and `tmp/.X11-unix`, `tmp/.ICE-unix` (1777 root:root, no age; `xvfb-run` needs them). `systemd-tmpfiles-clean` removes entries untouched for the age; it bounds entry age, not the bytes written within it. Nothing is removed when a unit stops.
+- Drop-in `private-tmp.conf` for `factory-runner-scaler.service` **and** `factory-runner-dockerd.service`: `PrivateTmp=no`, `BindPaths=` the two directories over `/tmp` and `/var/tmp`, `ReadWritePaths=/tmp /var/tmp`. The daemon needs it so that `docker run -v /tmp/x:...` in a job mounts the job's `/tmp`, not the host's.
+- Order: with a `Runner.Worker` running, nothing of this is written (exit 3). Idle: write the tmpfiles entry, `systemd-tmpfiles --create`, write the drop-ins, `daemon-reload`, stop the scaler (so nothing starts a new listener), recycle the listeners, wait up to 60 s for every `Runner.Listener` and `Runner.Worker` to exit, restart the daemon if its unit exists, start the scaler. A process still alive after 60 s: the scaler is started anyway, the apply names the PIDs and exits 3.
+
+`fox-linux` has no `PrivateTmp` and is unchanged.
+
+### Scaler tmp function diagram
+
+```mermaid
+flowchart LR
+  apply[linux-factory-runner-instances.sh] -->|writes| conf[tmpfiles.d entry]
+  apply -->|writes| dropin[private-tmp.conf drop-ins]
+  conf --> dirs[(factory-runner-tmp)]
+  dropin --> unit[scaler unit] --> listeners[listeners and jobs]
+  dropin --> daemon[rootless dockerd]
+  dirs -->|bound over /tmp and /var/tmp| unit
+  dirs -->|bound over /tmp and /var/tmp| daemon
+  clean[systemd-tmpfiles-clean] -->|removes entries untouched for 1 day| dirs
+```
+
+### Scaler tmp data flow
+
+```mermaid
+flowchart LR
+  job -->|/tmp, /var/tmp| dirs[(factory-runner-tmp)]
+  job -->|docker -v /tmp/x| daemon[rootless dockerd]
+  daemon -->|same directories| dirs
+  clean[systemd-tmpfiles-clean] -->|expired entries| dirs
+```
+
+### Scaler tmp state diagram
+
+```mermaid
+stateDiagram-v2
+  serving --> stopped: unit stop or crash, jobs keep /tmp
+  stopped --> serving: start or Restart=always, same directories
+  serving --> serving: restart
+  stopped --> stopped: apply fails before start, rerun starts it
+```
+
+| From | Event | To |
+| --- | --- | --- |
+| old unit (`PrivateTmp=yes`) | apply with a `Runner.Worker` running | old unit untouched; exit 3, rerun when idle |
+| old unit | apply while idle | listeners recycled, scaler and daemon on the bound directories |
+| old unit | apply while idle, a runner process outlives 60 s | new unit running; exit 3 naming the PIDs, which may hold the old `/tmp` |
+| new unit | stop, restart, crash | running jobs keep the same `/tmp` |
+| new unit | host reboot | directories stay; old entries expire after 1 day |
+
+Rollback: while idle, delete both `private-tmp.conf` drop-ins, `systemctl daemon-reload`, restart the daemon and the scaler and recycle listeners; then the tmpfiles entry and the directory.
+
 ## Function diagram
 
 ```mermaid
@@ -310,6 +366,7 @@ Order per host: (1) register the new pool roots while the existing listeners kee
 - `tests/install/mac-orphan-reaper.sh`: with a stub process table, the reaper selects orphans and detached leftovers, spares the adopted listener, its job and system agents, and defers detached ones while another Worker runs; the apply installs it and sets both hooks.
 - `tests/docs/current-docs.test.mjs`: pool rendering.
 - `tests/install/linux-runner-job-completed.sh`: the hook under the runner's command line (keeps only `.git`, drops an over-limit or symlinked `.git`, refuses other paths, never follows a symlink, exit 0 on a failed removal) and the `.env` wiring.
+- `tests/install/linux-runner-scaler-tmp.sh`: the workstation swap order, nothing written while a job runs, a surviving runner process reported, `fox-linux` untouched.
 - Apply scripts are linted/parsed in CI and run only on the hosts; their effect is proven by readback and the scaler log.
 
 ### Unconfirmed until the first apply

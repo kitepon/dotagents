@@ -100,12 +100,42 @@ for line in "${instances[@]}"; do
   sudo -n systemctl disable --now "$service"
   sudo -n rm -rf "$UNITS/$service" "$UNITS/$service.d"
 done
+# The jobs' /tmp outlives the units (linux-workstation only). Directories first: a unit with BindPaths needs them to start.
+survivors=
+if [ "$rendered" = 0 ]; then
+  TMPFILES=/etc/tmpfiles.d/factory-runner-tmp.conf
+  IFS=$'\t' read -r DOCKER_UNIT _ _ < <(node "$ROOT/bin/factory-runner-docker.mjs" config)
+  printf '%s\n' 'd /var/lib/factory-runner-tmp 0750 root factory-runner -' \
+    'd /var/lib/factory-runner-tmp/tmp 1777 root root 1d' \
+    'd /var/lib/factory-runner-tmp/tmp/.X11-unix 1777 root root -' \
+    'd /var/lib/factory-runner-tmp/tmp/.ICE-unix 1777 root root -' \
+    'd /var/lib/factory-runner-tmp/var-tmp 1777 root root 1d' | sudo -n tee "$TMPFILES" >/dev/null
+  sudo -n chmod 644 "$TMPFILES"
+  sudo -n systemd-tmpfiles --create "$TMPFILES"
+  # The daemon gets the same /tmp, or a job's `docker run -v /tmp/...` would mount the host's.
+  for unit in "$SERVICE" "$DOCKER_UNIT"; do
+    sudo -n install -d -m 755 "$UNITS/$unit.d"
+    printf '%s\n' '[Service]' 'PrivateTmp=no' \
+      'BindPaths=/var/lib/factory-runner-tmp/tmp:/tmp /var/lib/factory-runner-tmp/var-tmp:/var/tmp' \
+      'ReadWritePaths=/tmp /var/tmp' | sudo -n tee "$UNITS/$unit.d/private-tmp.conf" >/dev/null
+    sudo -n chmod 644 "$UNITS/$unit.d/private-tmp.conf"
+  done
+fi
 sudo -n systemctl daemon-reload
 sudo -n systemctl enable "$SERVICE"
+# Stopped first, so nothing starts a listener that would stay in the old /tmp.
+[ "$rendered" = 1 ] || sudo -n systemctl stop "$SERVICE"
 # Listeners adopted from a scaler that started them without --once never leave by themselves: recycle the idle ones here.
 pkill_status=0
 sudo -n pkill -INT -u "$RUNNER_USER" -x Runner.Listener || pkill_status=$?
 [ "$pkill_status" -le 1 ] || { echo "pkill Runner.Listener failed ($pkill_status)" >&2; exit 1; }
+if [ "$rendered" = 0 ]; then
+  for _ in $(seq 60); do
+    survivors=$(pgrep -u "$RUNNER_USER" -x 'Runner\.(Listener|Worker)') || break
+    sleep 1
+  done
+  [ ! -f "$UNITS/$DOCKER_UNIT" ] || sudo -n systemctl restart "$DOCKER_UNIT"
+fi
 sudo -n systemctl restart "$SERVICE"
 if [ "$rendered" = 1 ]; then
   sudo -n systemctl enable fox-docker-gc.timer
@@ -133,3 +163,6 @@ if [ "$registers" = 1 ]; then
 else
   echo "no gh here: read $first_name..u4 (status, labels) from a host with gh admin:org"
 fi
+if [ "$rendered" = 0 ]; then stat -c '%a %U:%G %n' /var/lib/factory-runner-tmp /var/lib/factory-runner-tmp/tmp /var/lib/factory-runner-tmp/var-tmp || true; fi
+[ -z "$survivors" ] || { echo "runner processes outlived 60 s and may still use the old /tmp; rerun when idle: ${survivors//$'\n'/ }" >&2; exit 3; }
+# end of apply
