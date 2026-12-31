@@ -155,6 +155,58 @@ Apply and readback (Rabbit): `bin/linux-factory-runner-instances.sh` as below; t
 
 Rollback: delete the `ACTIONS_RUNNER_HOOK_JOB_COMPLETED` line from every root's `.env` and stop idle listeners. Keep the hook file until no listener started with the line is alive (a missing hook file fails jobs).
 
+## Scaler unit `/tmp` (linux-workstation)
+
+Why: the Rabbit scaler unit had `PrivateTmp=yes` and `KillMode=process`. Stopping it deleted its private `/tmp` while listeners and jobs lived on in that mount namespace, so every `mkdtemp` failed with ENOENT (kitepon.dev run 52940508870, 2026-12-31). The `/tmp` of a job must outlive the unit, and jobs still must not see the host's `/tmp` (Rabbit is also a desktop).
+
+Contract (`linux-factory-runner-instances.sh`, workstation only; written on every apply, so an installed unit gets it too):
+
+- `/etc/tmpfiles.d/factory-runner-tmp.conf`: `/var/lib/factory-runner-tmp` (0750 root:factory-runner, so no other user can enter) holding `tmp` and `var-tmp` (1777 root:root). Entries untouched for 3 days are removed by the daily `systemd-tmpfiles-clean`; nothing is removed when the unit stops.
+- Drop-in `factory-runner-scaler.service.d/private-tmp.conf`: `PrivateTmp=no`, `BindPaths=` those two directories over `/tmp` and `/var/tmp`.
+- Swap: with no `Runner.Worker`, the apply stops the scaler (so nothing starts a new listener), recycles the listeners, waits up to 60 s for them to exit, then starts it. No listener stays in the old namespace.
+
+`fox-linux` has no `PrivateTmp` and is unchanged.
+
+### Scaler tmp function diagram
+
+```mermaid
+flowchart LR
+  apply[linux-factory-runner-instances.sh] -->|writes| conf[tmpfiles.d entry]
+  apply -->|writes| dropin[scaler drop-in]
+  conf --> dirs[(factory-runner-tmp)]
+  dropin --> unit[scaler unit] --> listeners[listeners and jobs]
+  dirs -->|bound over /tmp and /var/tmp| unit
+  clean[systemd-tmpfiles-clean] -->|removes 3 day old entries| dirs
+```
+
+### Scaler tmp data flow
+
+```mermaid
+flowchart LR
+  job -->|/tmp, /var/tmp| dirs[(factory-runner-tmp)]
+  dirs -->|same directories after stop, restart or crash| job
+  clean[systemd-tmpfiles-clean] -->|expired entries| dirs
+```
+
+### Scaler tmp state diagram
+
+```mermaid
+stateDiagram-v2
+  serving --> stopped: unit stop or crash, jobs keep /tmp
+  stopped --> serving: start or Restart=always, same directories
+  serving --> serving: restart
+  stopped --> stopped: apply fails before start, rerun starts it
+```
+
+| From | Event | To |
+| --- | --- | --- |
+| old unit (`PrivateTmp=yes`) | apply with a `Runner.Worker` running | old unit; exit 3, rerun when idle (the drop-in waits for the next start) |
+| old unit | apply while idle | listeners recycled, new unit with the bound directories |
+| new unit | stop, restart, crash | running jobs keep the same `/tmp` |
+| new unit | host reboot | directories stay; old entries expire after 3 days |
+
+Rollback: while idle, delete the drop-in, `systemctl daemon-reload`, restart the scaler and recycle listeners; then the tmpfiles entry and the directory.
+
 ## Function diagram
 
 ```mermaid
