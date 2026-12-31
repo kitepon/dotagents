@@ -65,6 +65,17 @@ node "$ROOT/bin/factory-runner-scaler-config.mjs" "$LABEL" "$LOG" | sudo -n tee 
 sudo -n chown root:root "$CONFIG"
 sudo -n chmod 644 "$CONFIG"
 
+# Job-end hook (linux-workstation only). The file first, then the line: the runner fails jobs whose hook file is missing.
+if [ "$registers" = 1 ]; then
+  HOOK=/usr/local/libexec/dotagents/factory-runner-job-completed.sh
+  sudo -n install -m 755 -o root -g root "$ROOT/lib/factory/linux-runner-job-completed.sh" "$HOOK"
+  for line in "${instances[@]}"; do
+    IFS=$'\t' read -r name root <<<"$line"
+    sudo -n -u "$RUNNER_USER" bash --noprofile --norc -c 'set -e; f=$1/.env; [ -r "$f" ]; { grep -v "^ACTIONS_RUNNER_HOOK_JOB_COMPLETED=" "$f" || [ $? -eq 1 ]; echo "ACTIONS_RUNNER_HOOK_JOB_COMPLETED=$2"; } >"$f.new"; mv "$f.new" "$f"' _ "$root" "$HOOK"
+  done
+fi
+# end job-end hook
+
 # 3. Scaler unit: the first runner unit's hardening; listeners outlive scaler restarts (KillMode=process) and are adopted.
 if [ "$rendered" = 1 ]; then
   node "$HELPER" unit scaler | sudo -n tee "$UNITS/$SERVICE" >/dev/null

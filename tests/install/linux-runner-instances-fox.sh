@@ -39,4 +39,5 @@ if grep -Eq 'config\.sh|factory-runner-profile\.json' "$calls"; then echo 'FAIL:
 rc=0; unregistered=/home/factory-runner/actions-runner-3 apply || rc=$?
 [ "$rc" -eq 2 ] || { echo "FAIL: unregistered root: exit $rc" >&2; exit 1; }
 if grep -Eq -- '-n (install|tee|systemctl)' "$calls"; then echo 'FAIL: changed something before refusing' >&2; exit 1; fi
+if grep -Fq 'job-completed' "$calls"; then echo 'FAIL: fox apply installed the workstation job-end hook' >&2; exit 1; fi
 echo 'linux-runner-instances-fox: OK'
