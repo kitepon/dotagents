@@ -171,6 +171,9 @@ test('scaler starts one registered listener and logs it (fake runner root)', { s
     const scaler = spawn(process.execPath, ['lib/factory/runner-scaler.mjs', config], { stdio: 'ignore' });
     try {
       for (let i = 0; i < 50 && !fs.existsSync(path.join(dir, 'started')); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+      // The scaler's log tells a slow start from a failed look when this fails on a runner.
+      const scalerLog = fs.existsSync(path.join(dir, 'log')) ? fs.readFileSync(path.join(dir, 'log'), 'utf8') : '(no log)';
+      assert.ok(fs.existsSync(path.join(dir, 'started')), `no listener after 5 s at ${new Date().toISOString()}; scaler log: ${scalerLog}`);
       assert.equal(fs.readFileSync(path.join(dir, 'started'), 'utf8').trim(), '/usr/bin:/bin run --once');
       const lines = fs.readFileSync(path.join(dir, 'log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
       assert.deepEqual(lines.map(({ action, name, reason }) => [action, name, reason]), [['scaler-start', undefined, undefined], ['start', 't1', 'scale-up']]);
