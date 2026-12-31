@@ -35,7 +35,7 @@ hook "$ws"
 mkdir -p "$fixture/actions-runner/_work/l"
 ln -s "$other" "$fixture/actions-runner/_work/l/l"
 for bad in "$fixture/actions-runner/_work/l/l" "$outside.git" "$fixture/actions-runner/_work/r/.." ''; do
-  hook "$bad" | grep -Fq 'nothing removed' || fail "accepted: $bad"
+  hook "$bad" | grep -F 'nothing removed' >/dev/null || fail "accepted: $bad"
 done
 [ -e "$other/keep" ] && [ -e "$outside.git/x" ] || fail 'refused path was touched'
 
@@ -45,13 +45,15 @@ mkdir "$fixture/bin"
 printf '#!/bin/sh\nexit 1\n' >"$fixture/bin/rm"
 chmod +x "$fixture/bin/rm"
 sed "s#^PATH=/usr/bin:/bin .*#PATH=$fixture/bin:/usr/bin:/bin#" "$fixture/hook.sh" >"$fixture/hook-rm.sh"
-hook "$ws" "$fixture/hook-rm.sh" | grep -Fq 'could not be removed' || fail 'failed removal'
+hook "$ws" "$fixture/hook-rm.sh" | grep -F 'could not be removed' >/dev/null || fail 'failed removal'
 
 # Wiring: every root's .env names the hook once and keeps its other lines; a rerun changes nothing.
 awk '/^# Job-end hook/ { on=1 } /^# end job-end hook/ { on=0 } on' "$ROOT/bin/linux-factory-runner-instances.sh" >"$fixture/wire.sh"
 grep -Fq linux-runner-job-completed.sh "$fixture/wire.sh" || fail 'wiring block not found'
 mkdir "$fixture/root"
 printf 'DOCKER_HOST=x\nACTIONS_RUNNER_HOOK_JOB_COMPLETED=/old\n' >"$fixture/root/.env"
+# The extracted block reads these.
+# shellcheck disable=SC2034,SC1091,SC2329
 (
   sudo() { shift; if [ "$1" = -u ]; then shift 2; "$@"; fi; }
   registers=1 RUNNER_USER=factory-runner instances=("n"$'\t'"$fixture/root")
