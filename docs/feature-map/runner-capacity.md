@@ -161,9 +161,9 @@ Why: the Rabbit scaler unit had `PrivateTmp=yes` and `KillMode=process`. Stoppin
 
 Contract (`linux-factory-runner-instances.sh`, workstation only; written on every apply, so an installed unit gets it too):
 
-- `/etc/tmpfiles.d/factory-runner-tmp.conf`: `/var/lib/factory-runner-tmp` (0750 root:factory-runner, so no other user can enter) holding `tmp` and `var-tmp` (1777 root:root). Entries untouched for 3 days are removed by the daily `systemd-tmpfiles-clean`; nothing is removed when the unit stops.
-- Drop-in `factory-runner-scaler.service.d/private-tmp.conf`: `PrivateTmp=no`, `BindPaths=` those two directories over `/tmp` and `/var/tmp`.
-- Swap: with no `Runner.Worker`, the apply stops the scaler (so nothing starts a new listener), recycles the listeners, waits up to 60 s for them to exit, then starts it. No listener stays in the old namespace.
+- `/etc/tmpfiles.d/factory-runner-tmp.conf`: `d /var/lib/factory-runner-tmp 0750 root factory-runner -` (no other user can enter), `tmp` and `var-tmp` in it (1777 root:root, age `1d`, four times the default 6 h job timeout), and `tmp/.X11-unix`, `tmp/.ICE-unix` (1777 root:root, no age; `xvfb-run` needs them). `systemd-tmpfiles-clean` removes entries untouched for the age; it bounds entry age, not the bytes written within it. Nothing is removed when a unit stops.
+- Drop-in `private-tmp.conf` for `factory-runner-scaler.service` **and** `factory-runner-dockerd.service`: `PrivateTmp=no`, `BindPaths=` the two directories over `/tmp` and `/var/tmp`, `ReadWritePaths=/tmp /var/tmp`. The daemon needs it so that `docker run -v /tmp/x:...` in a job mounts the job's `/tmp`, not the host's.
+- Order: with a `Runner.Worker` running, nothing of this is written (exit 3). Idle: write the tmpfiles entry, `systemd-tmpfiles --create`, write the drop-ins, `daemon-reload`, stop the scaler (so nothing starts a new listener), recycle the listeners, wait up to 60 s for every `Runner.Listener` and `Runner.Worker` to exit, restart the daemon if its unit exists, start the scaler. A process still alive after 60 s: the scaler is started anyway, the apply names the PIDs and exits 3.
 
 `fox-linux` has no `PrivateTmp` and is unchanged.
 
@@ -172,11 +172,13 @@ Contract (`linux-factory-runner-instances.sh`, workstation only; written on ever
 ```mermaid
 flowchart LR
   apply[linux-factory-runner-instances.sh] -->|writes| conf[tmpfiles.d entry]
-  apply -->|writes| dropin[scaler drop-in]
+  apply -->|writes| dropin[private-tmp.conf drop-ins]
   conf --> dirs[(factory-runner-tmp)]
   dropin --> unit[scaler unit] --> listeners[listeners and jobs]
+  dropin --> daemon[rootless dockerd]
   dirs -->|bound over /tmp and /var/tmp| unit
-  clean[systemd-tmpfiles-clean] -->|removes 3 day old entries| dirs
+  dirs -->|bound over /tmp and /var/tmp| daemon
+  clean[systemd-tmpfiles-clean] -->|removes entries untouched for 1 day| dirs
 ```
 
 ### Scaler tmp data flow
@@ -184,7 +186,8 @@ flowchart LR
 ```mermaid
 flowchart LR
   job -->|/tmp, /var/tmp| dirs[(factory-runner-tmp)]
-  dirs -->|same directories after stop, restart or crash| job
+  job -->|docker -v /tmp/x| daemon[rootless dockerd]
+  daemon -->|same directories| dirs
   clean[systemd-tmpfiles-clean] -->|expired entries| dirs
 ```
 
@@ -200,12 +203,13 @@ stateDiagram-v2
 
 | From | Event | To |
 | --- | --- | --- |
-| old unit (`PrivateTmp=yes`) | apply with a `Runner.Worker` running | old unit; exit 3, rerun when idle (the drop-in waits for the next start) |
-| old unit | apply while idle | listeners recycled, new unit with the bound directories |
+| old unit (`PrivateTmp=yes`) | apply with a `Runner.Worker` running | old unit untouched; exit 3, rerun when idle |
+| old unit | apply while idle | listeners recycled, scaler and daemon on the bound directories |
+| old unit | apply while idle, a runner process outlives 60 s | new unit running; exit 3 naming the PIDs, which may hold the old `/tmp` |
 | new unit | stop, restart, crash | running jobs keep the same `/tmp` |
-| new unit | host reboot | directories stay; old entries expire after 3 days |
+| new unit | host reboot | directories stay; old entries expire after 1 day |
 
-Rollback: while idle, delete the drop-in, `systemctl daemon-reload`, restart the scaler and recycle listeners; then the tmpfiles entry and the directory.
+Rollback: while idle, delete both `private-tmp.conf` drop-ins, `systemctl daemon-reload`, restart the daemon and the scaler and recycle listeners; then the tmpfiles entry and the directory.
 
 ## Function diagram
 
