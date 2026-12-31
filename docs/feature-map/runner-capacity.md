@@ -105,6 +105,14 @@ Contract: every pool root's `.env` has `ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/l
 
 ### Job-end cleanup function diagram
 
+```mermaid
+flowchart LR
+  apply[linux-factory-runner-instances.sh] -->|installs| file[hook file, root-owned]
+  apply -->|one line per pool root| env[.env]
+  env --> listener[Runner listener] -->|last post step| hook[job-completed hook] --> ws[(job workspace)]
+  file --> hook
+```
+
 | Function | Input | Output / state owned | Refusal / failure |
 | --- | --- | --- | --- |
 | hook | `GITHUB_WORKSPACE` (set by the runner) | `chmod -R u+w` on the workspace directory, then every entry removed except `.git` (symlinks are removed, never followed) | The path does not match `/home/factory-runner/actions-runner[-N]/_work/<repo>/<repo>` or differs from its own realpath: warning, nothing removed. An entry that cannot be removed (files of a non-root container user, owned by a subuid): warning, the rest is removed |
@@ -113,9 +121,25 @@ Contract: every pool root's `.env` has `ACTIONS_RUNNER_HOOK_JOB_COMPLETED=/usr/l
 
 ### Job-end cleanup data flow
 
+```mermaid
+flowchart LR
+  runner -->|GITHUB_WORKSPACE| hook
+  ws[(job workspace)] -->|path, pack and loose counts| hook
+  hook -->|removes entries| ws
+  hook -->|warnings| log[job log]
+```
+
 runner -> `GITHUB_WORKSPACE` -> hook -> that directory only. No state of its own. `_tool`, `_actions`, the per-root `home`, the Docker data and other roots' `_work` are never addressed, so the hook does not bound their growth.
 
 ### Job-end cleanup state diagram
+
+```mermaid
+stateDiagram-v2
+  cleared --> full: checkout in a job
+  full --> cleared: job ends, hook removes all but a small .git
+  full --> partial: hook refuses, removal fails, or worker dies
+  partial --> full: next checkout in this slot
+```
 
 | From (one workspace) | Event | To |
 | --- | --- | --- |
