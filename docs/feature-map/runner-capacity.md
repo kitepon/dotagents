@@ -366,6 +366,7 @@ Order per host: (1) register the new pool roots while the existing listeners kee
 - `tests/install/mac-orphan-reaper.sh`: with a stub process table, the reaper selects orphans and detached leftovers, spares the adopted listener, its job and system agents, and defers detached ones while another Worker runs; the apply installs it and sets both hooks.
 - `tests/docs/current-docs.test.mjs`: pool rendering.
 - `tests/install/linux-runner-job-completed.sh`: the hook under the runner's command line (keeps only `.git`, drops an over-limit or symlinked `.git`, refuses other paths, never follows a symlink, exit 0 on a failed removal) and the `.env` wiring.
+- `tests/install/linux-runner-scaler-tmp.sh`: the workstation swap order, nothing written while a job runs, a surviving runner process reported, `fox-linux` untouched.
 - Apply scripts are linted/parsed in CI and run only on the hosts; their effect is proven by readback and the scaler log.
 
 ### Unconfirmed until the first apply
