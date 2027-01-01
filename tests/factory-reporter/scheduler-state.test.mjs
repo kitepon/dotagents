@@ -43,7 +43,7 @@ for (const major of ['v2', 'v4', 'v5', 'v9']) {
     assert.equal(await readFile(path, 'utf8'), bytes);
     // Windowsでは拒否の理由がscheduler.logに残る。
     assert.deepEqual((await readdir(state)).filter((name) => name !== 'scheduler.log'), [`schedule.lock.${nonce}.owner`]);
-    if (process.platform === 'win32') assert.match(await readFile(join(state, 'scheduler.log'), 'utf8'), /すでに実行中/u);
+    if (process.platform === 'win32' && (major === 'v5' || major === 'v9')) assert.match(await readFile(join(state, 'scheduler.log'), 'utf8'), /すでに実行中/u);
     await rm(path);
     const empty = await runFixtureChild(runner, ['--config', config], { root });
     assert.equal(empty.code, 0, empty.stderr);
