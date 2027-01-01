@@ -158,10 +158,11 @@ fi
 sleep 40
 systemctl is-active "$SERVICE"
 sudo -n -u "$RUNNER_USER" tail -n 5 "$LOG"
+[ "$rendered" = 0 ] || node "$HELPER" vm "$LABEL"
 if [ "$registers" = 1 ]; then
   gh api orgs/kitepon/actions/runners --jq '.runners[]|select(.name|startswith("factory-linux-rabbit-u"))|{name,status,busy,labels:[.labels[]|select(.type=="custom")|.name]}'
 else
-  echo "no gh here: read $first_name..u4 (status, labels) from a host with gh admin:org"
+  echo "no gh here: read $first_name..u6 (status, labels) from a host with gh admin:org"
 fi
 if [ "$rendered" = 0 ]; then stat -c '%a %U:%G %n' /var/lib/factory-runner-tmp /var/lib/factory-runner-tmp/tmp /var/lib/factory-runner-tmp/var-tmp || true; fi
 [ -z "$survivors" ] || { echo "runner processes outlived 60 s and may still use the old /tmp; rerun when idle: ${survivors//$'\n'/ }" >&2; exit 3; }

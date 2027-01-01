@@ -9,7 +9,7 @@ Why: on 2026-11-08 the Owner directed parallel CI on existing factory hardware, 
 | Seat label | Pool (instances, roots) | Basis | `jobGiB` / `reserveGiB` / `maxLoadPerCpu` / `maxRunning` / `maxIdle` |
 | --- | --- | --- | --- |
 | `linux-workstation` (Rabbit, 24 logical, 60 GiB) | `factory-linux-rabbit-u`..`-u5`, `/home/factory-runner/actions-runner`, `-2`..`-5` | ~4 GiB largest job sample | 4 / 4 / none / pool / none |
-| `fox-linux` (WSL2 on Fox, 24 vCPU / 20 GB cap) | `factory-linux-fox-u`..`-u4`, same roots as Rabbit | see "Second Linux seat" and "Linux per-job CPU block" | 3 / 2 / none / 4 (`cpusPerJob` 6) / none |
+| `fox-linux` (WSL2 on Fox, 30 vCPU / 24 GB cap) | `factory-linux-fox-u`..`-u6`, `/home/factory-runner/actions-runner`, `-2`..`-6` | see "Second Linux seat" and "Linux per-job CPU block" | 3 / 2 / none / 6 (`cpusPerJob` 5) / none |
 | `windows-native` (Fox, 32 logical, 61.6 GB) | `factory-windows-fox-u`..`-u8`, `C:\actions-runner-dotagents-u`, `-u2`..`-u8` | 1.86 GB private max per Lattice job (09:50-10:40 JST); reserve 12 GiB because the Owner's workloads page the host (see "Fox memory reserve"; per-job CPUs: see "Fox per-job CPU budget" | 3 / 12 / none (Windows has no load average) / 4 (`cpusPerJob` 8) / 1 |
 | `macos-native` (Mac M5, 10 logical, 24 GB, Owner laptop) | `factory-macos-m5-u`..`-u3`, `/Users/factory-runner/actions-runner`, `-2`, `-3` | one Lattice job tree 1.32 GB RSS (14:1x JST); laptop with swap in use, so 6 GiB stays for the Owner. Load: see "Mac load gate"; concurrency: see "Mac concurrency cap" | 3 / 6 / 1.0 / 1 / none |
 
@@ -56,7 +56,7 @@ Why: the Fox WSL2 distro `Ubuntu-24.04-ci` runs a `fox-linux` pool that was rend
 | --- | --- | --- |
 | Seat choice | `agentName` in `/home/factory-runner/actions-runner/.runner` (both hosts use the same paths; no argument). Unknown or unreadable: stop before changes | same |
 | Apply principal | `kite` with sudo and `gh` | root inside the distro (needs the `sudo` binary); no `gh`, no token |
-| Registration | the apply registers missing roots | never; any unregistered root stops the apply before changes. After a loss of the distro the CI host owner registers all four first |
+| Registration | the apply registers missing roots | never; any unregistered root stops the apply before changes. After a loss of the distro the CI host owner registers all six first |
 | Scaler node | `/home/factory-runner/.local/bin/node` | `/usr/bin/node` |
 | Scaler unit | derived from the first runner unit (`CPUWeight=20`) | `runner-linux.mjs:renderScalerUnit` (`CPUWeight=30`, `NoNewPrivileges=yes`, **no `PrivateTmp`**: job containers bind-mount `/tmp`) |
 | Rootless dockerd unit | `renderDockerdUnit` | same text |
@@ -97,11 +97,11 @@ The organization readback (runner names, status, labels) is done by the CI host 
 
 Protection of the hook (privilege escalation, secret exposure): the hook has no check of its own. The folder must not be writable by ordinary users, so that nobody can plant the script or a neighbour where it is absent. **The Fox host owner removes the `Users` create right on `C:\ProgramData\fox-wsl-ci`.**
 
-## Linux per-job CPU block (`fox-linux`, 2026-12-31)
+## Linux per-job CPU block (`fox-linux`, 2027-01-01)
 
-Why: at 14:11-14:16 JST on 2026-12-31 four `fox-linux` jobs each started 23 test processes (one per visible CPU minus one) on 24 CPUs and all four failed on time limits. A seat with `cpusPerJob` (6) therefore pins each pool root to a fixed block by pool index: `u` 0-5, `u2` 6-11, `u3` 12-17, `u4` 18-23. The scaler starts the listener under `/usr/bin/taskset -c`; the worker and every step inherit the affinity, and Node's `availableParallelism()` follows it. Job containers run under the rootless dockerd and are not pinned. Seats without `cpusPerJob` are unchanged; `windows-native` keeps its job-started hook.
+Why: at 14:11-14:16 JST on 2027-01-01 four `fox-linux` jobs each started 23 test processes (one per visible CPU minus one) on 24 CPUs and all four failed on time limits. A seat with `cpusPerJob` therefore pins each pool root to a fixed block by pool index. With 6 CPUs each, four jobs at once all passed (15:17-15:24 JST) and mostly waited rather than computed, so the seat runs 6 jobs on 5 CPUs each: `u` 0-4, `u2` 5-9, `u3` 10-14, `u4` 15-19, `u5` 20-24, `u6` 25-29. The scaler starts the listener under `/usr/bin/taskset -c`; the worker and every step inherit the affinity, and Node's `availableParallelism()` follows it. Job containers run under the rootless dockerd and are not pinned. Seats without `cpusPerJob` are unchanged; `windows-native` keeps its job-started hook.
 
-The contract also records the WSL2 VM's `.wslconfig` values (`memory=20GB`, `processors=24`, `swap=8GB`); the Fox host owner writes that file, no apply script does. The blocks need `maxRunning × cpusPerJob <= processors`: a block wholly outside the VM's CPUs makes `taskset` fail, logged as an `exit` of that root.
+The contract also records the WSL2 VM's `.wslconfig` values (`memory=24GB`, `processors=30`, `swap=8GB`); the Fox host owner writes that file, no apply script does. The `fox-linux` apply ends by comparing what the running VM has with these values and prints a `WARNING` line on a difference (`factory-runner-linux.mjs vm`; sizes beyond 1 GiB); it changes nothing. The blocks need `maxRunning × cpusPerJob <= processors`: a block wholly outside the VM's CPUs makes `taskset` fail, logged as an `exit` of that root.
 
 ### Per-job CPU block function diagram
 
@@ -330,7 +330,7 @@ Evidence, Rabbit, 2026-12-28 to 12-31, GitHub incident excluded; "lost" = starte
 When a root that had left connected again, the waiting job reached it 0-1 s after its new session although another listener was idle (12-30 11:48:11Z, 12-31 04:29:27Z, 07:34:34Z). Before this rule the scaler answered 268 listener exits with nothing (189), another root (59, five more were held) or the same root (15).
 
 - `windows-native` has `maxIdle: 1` (Shiratsuru, 2026-12-31): Fox's Windows memory is shared with the Owner's own work (ComfyUI alone held about 45 GB on 2026-11-08, and CI jobs then failed on timeouts), so several idle listeners could all take jobs after that work has filled the memory. The lost assignments that remain there, when a listener leaves while another is idle, are accepted.
-- `fox-linux` has no `maxIdle`: a second listener beside an idle one needs (1 + 1) * 3 + 2 = 8 GiB available, which the 20 GB VM can have, so it follows the general rule up to `maxRunning`.
+- `fox-linux` has no `maxIdle`: a second listener beside an idle one needs (1 + 1) * 3 + 2 = 8 GiB available, which the 24 GB VM can have, so it follows the general rule up to `maxRunning`.
 - Left over: a listener that ends without headroom is not put back until headroom returns (30 of 5487 logged samples on Rabbit had CPU idle under 30 %), a self-update holds its root for 60 s, and 4 losses had no departure before them (not explained). A lost job then waits for GitHub's next assignment as before.
 - Not chosen: `--ephemeral` / JIT runners (GitHub forgets the runner at once, but each job needs a registration made with an organisation admin credential, which the jobs' own user must not hold); listeners that never leave (no loss, but the number of listeners would no longer follow the load).
 
