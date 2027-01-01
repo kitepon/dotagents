@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 import { chmod, lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { isWin32 } from '../lib/platform.mjs';
-import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { randomUUID } from 'node:crypto';
-import { resolveWindowsPowerShell7 } from '../lib/factory/windows-powershell.mjs';
+import { ownerOnlyAcl } from '../lib/factory/scheduler-state.mjs';
 
 const PRODUCTS = new Set(['claude-code', 'codex-cli', 'grok-build']);
 const STATUS = new Set(['success', 'failed', 'skipped', 'pending']);
@@ -19,34 +18,6 @@ function validUtc(value) { return typeof value === 'string' && Number.isFinite(D
 function validateRecord(value) { if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).sort().join() !== 'after_version,before_version,latest_version,observed_at,operation_status,post_gate_status,reason_code') throw new Error('record schemaが不正です'); for (const key of ['before_version', 'latest_version', 'after_version']) if (value[key] !== null && !SEMVER.test(value[key])) throw new Error('record versionが不正です'); if (!STATUS.has(value.operation_status) || !STATUS.has(value.post_gate_status) || !REASONS.has(value.reason_code) || !validUtc(value.observed_at)) throw new Error('record valueが不正です'); }
 function validateLedger(value) { if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).sort().join() !== 'products,schema_version' || value.schema_version !== 'dotagents.toolchain-update.v1' || !value.products || typeof value.products !== 'object' || Array.isArray(value.products)) throw new Error('ledger schemaが不正です'); for (const [product, record] of Object.entries(value.products)) { if (!PRODUCTS.has(product)) throw new Error('ledger productが不正です'); validateRecord(record); } return value; }
 async function existing(path) { try { const info = await lstat(path); if (!info.isFile() || info.isSymbolicLink()) throw new Error('ledger pathが不正です'); return validateLedger(JSON.parse(await readFile(path, 'utf8'))); } catch (error) { if (error?.code === 'ENOENT') return { schema_version: 'dotagents.toolchain-update.v1', products: {} }; throw error; } }
-function ownerOnlyAcl(path) {
-  if (!isWin32()) return;
-  const script = String.raw`$ErrorActionPreference = 'Stop'
-$p = $env:DOTAGENTS_FACTORY_ACL_TARGET
-if ([string]::IsNullOrWhiteSpace($p) -or -not (Test-Path -LiteralPath $p)) { throw 'ACL target is invalid' }
-$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
-$isDirectory = (Get-Item -LiteralPath $p).PSIsContainer
-if ($isDirectory) {
-  $inherit = [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit
-} else {
-  $inherit = [Security.AccessControl.InheritanceFlags]::None
-}
-$item = Get-Item -LiteralPath $p
-$acl = [IO.FileSystemAclExtensions]::GetAccessControl($item, [Security.AccessControl.AccessControlSections]::Access)
-$acl.SetAccessRuleProtection($true, $false)
-foreach ($existing in @($acl.Access)) { if ($null -ne $existing) { [void]$acl.RemoveAccessRuleAll($existing) } }
-$rule = [Security.AccessControl.FileSystemAccessRule]::new($sid, [Security.AccessControl.FileSystemRights]::FullControl, $inherit, [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow)
-[void]$acl.AddAccessRule($rule)
-[IO.FileSystemAclExtensions]::SetAccessControl($item, $acl)`;
-  const result = spawnSync(resolveWindowsPowerShell7(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], {
-    encoding: 'utf8',
-    env: { ...process.env, DOTAGENTS_FACTORY_ACL_TARGET: path },
-    timeout: 5_000,
-  });
-  if (result.error?.code === 'ETIMEDOUT') throw new Error('Windows owner-only ACL設定に失敗しました (acl_timeout)');
-  if (result.error) throw new Error('Windows owner-only ACL設定に失敗しました (acl_process_failed)');
-  if (result.status !== 0) throw new Error('Windows owner-only ACL設定に失敗しました (acl_apply_failed)');
-}
 async function atomic(path, value) { const directory = dirname(path); await mkdir(directory, { recursive: true, mode: 0o700 }); const info = await lstat(directory); if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('ledger directoryが不正です'); if (!isWin32()) await chmod(directory, 0o700); else ownerOnlyAcl(directory); const temporary = `${path}.${randomUUID()}.tmp`; try { await writeFile(temporary, `${JSON.stringify(value)}\n`, { flag: 'wx', mode: 0o600 }); if (!isWin32()) await chmod(temporary, 0o600); else ownerOnlyAcl(temporary); await rename(temporary, path); if (!isWin32()) await chmod(path, 0o600); } finally { await rm(temporary, { force: true }); } }
 async function withLock(path, task) { const directory = dirname(path); await mkdir(directory, { recursive: true, mode: 0o700 }); const directoryInfo = await lstat(directory); if (!directoryInfo.isDirectory() || directoryInfo.isSymbolicLink()) throw new Error('ledger directoryが不正です'); if (!isWin32()) await chmod(directory, 0o700); else ownerOnlyAcl(directory); const lock = `${path}.lock`; const deadline = Date.now() + 30_000; for (;;) { try { await mkdir(lock, { mode: 0o700 }); if (!isWin32()) await chmod(lock, 0o700); else ownerOnlyAcl(lock); const owner = join(lock, 'owner.json'); await writeFile(owner, `${JSON.stringify({ pid: process.pid, acquired_at: new Date().toISOString() })}\n`, { flag: 'wx', mode: 0o600 }); if (!isWin32()) await chmod(owner, 0o600); else ownerOnlyAcl(owner); break; } catch (error) { if (error?.code !== 'EEXIST') throw error; const info = await lstat(lock); if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('ledger lockが不正です'); const oldEnough = Date.now() - info.mtimeMs > 5 * 60 * 1000; let alive = true; try { const value = JSON.parse(await readFile(join(lock, 'owner.json'), 'utf8')); if (!Number.isSafeInteger(value.pid) || value.pid < 1) throw new Error('owner'); try { process.kill(value.pid, 0); } catch (probe) { if (probe?.code === 'ESRCH') alive = false; else throw probe; } } catch (probe) { if (probe?.code === 'ENOENT' || probe?.message === 'owner' || probe instanceof SyntaxError) alive = !oldEnough; else throw probe; } if (!alive) { await rm(lock, { recursive: true, force: true }); continue; } if (Date.now() >= deadline) throw new Error('ledger更新はすでに実行中です'); await new Promise((resolve) => setTimeout(resolve, 25)); } } try { return await task(); } finally { await rm(lock, { recursive: true, force: true }); } }
 
