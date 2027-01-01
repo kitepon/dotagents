@@ -14,6 +14,16 @@
 | 設定適用の接続 | `bin/apply-{claude,codex,grok,cursor}-config.sh`の`main/backup/apply`、Codexの`prepare_write/apply_transaction` | [設定詳細](configuration.md)へ各変換関数と保存/途中失敗の違いを接続。既定dry-run、明示applyでbackup。Codexの2file transactionを他harnessへ一般化しない |
 | hook照合 | `lib/hook-command.py:hook_script/command_matches`、Codex固有のcommand parser | 同名・引用・interpreterの識別を検査/適用が参照。複数の照合実装が存在する事実を記録。統合の可否・設計はAstra工程で判断する |
 
+## 退役linkの状態
+
+`install.sh`の`remove_retired_link`が扱う配布先1件ごとの状態。保存状態はfile system上のlinkだけで、再起動後も同じ判定を次の実行で行う。
+
+| 状態 | event | 次の状態・終わり方 |
+| --- | --- | --- |
+| 固定候補を指すsymlink | install実行 | 削除して「無し」。削除失敗はset -eで非0終了し、次の実行で再判定 |
+| 実fileまたは他のsymlink | install実行 | 触らない |
+| 無し | install実行 | 無しのまま |
+
 ## callerと設定・test/fixture
 
 ### Recipient-based language policy (2026-11-06)
