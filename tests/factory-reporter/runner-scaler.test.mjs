@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { FACTORY_RUNNERS } from '../../lib/factory/deployment-contract.mjs';
-import { MIN_JOB_MS, RECONNECT_MS, REFRESH_MS, createSleeper, decide, idleFraction, listenerEnd, memorystatusBytes, rootProcesses } from '../../lib/factory/runner-scaler.mjs';
+import { MIN_JOB_MS, RECONNECT_MS, REFRESH_MS, createSleeper, decide, idleFraction, listenerCommand, listenerEnd, memorystatusBytes, rootProcesses } from '../../lib/factory/runner-scaler.mjs';
 
 // docs/feature-map/runner-capacity.md: state diagram and decide() rules.
 const NOW = 10 * REFRESH_MS;
@@ -152,10 +152,32 @@ test('config generator emits each seat pool from the contract', () => {
   for (const seat of FACTORY_RUNNERS) {
     const result = spawnSync(process.execPath, ['bin/factory-runner-scaler-config.mjs', seat.label, '/tmp/x.log'], { encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
-    const expected = { label: seat.label, jobGiB: seat.jobGiB, reserveGiB: seat.reserveGiB, maxLoadPerCpu: seat.maxLoadPerCpu, maxRunning: seat.maxRunning, maxIdle: seat.maxIdle, log: '/tmp/x.log', instances: seat.instances.map((item) => ({ ...item })) };
+    const expected = { label: seat.label, jobGiB: seat.jobGiB, reserveGiB: seat.reserveGiB, maxLoadPerCpu: seat.maxLoadPerCpu, maxRunning: seat.maxRunning, maxIdle: seat.maxIdle, cpusPerJob: seat.cpusPerJob, log: '/tmp/x.log', instances: seat.instances.map((item) => ({ ...item })) };
     assert.deepEqual(JSON.parse(result.stdout), JSON.parse(JSON.stringify(expected)));
   }
   assert.notEqual(spawnSync(process.execPath, ['bin/factory-runner-scaler-config.mjs', 'nope', '/tmp/x.log']).status, 0);
+});
+
+test('cpusPerJob gives each pool root its own CPU block; seats without it and Windows are not pinned', () => {
+  const seat = FACTORY_RUNNERS.find((runner) => runner.label === 'fox-linux');
+  const blocks = seat.instances.map((item) => listenerCommand(seat.instances, item, seat.cpusPerJob, false));
+  assert.deepEqual(blocks.map(([file, args]) => [file, args[1]]), ['0-5', '6-11', '12-17', '18-23'].map((cpus) => ['/usr/bin/taskset', cpus]));
+  assert.deepEqual(blocks[0][1].slice(2), [path.join(seat.instances[0].root, 'bin', 'Runner.Listener'), 'run', '--once']);
+  assert.ok(seat.maxRunning * seat.cpusPerJob <= seat.wslconfig.processors, 'blocks must fit the VM');
+  const [item] = seat.instances;
+  assert.deepEqual(listenerCommand(seat.instances, item, undefined, false), [path.join(item.root, 'bin', 'Runner.Listener'), ['run', '--once']]);
+  assert.deepEqual(listenerCommand(seat.instances, item, 8, true)[1], ['run', '--once']);
+});
+
+test('a pinned listener and its children run on the block', { skip: process.platform !== 'linux' }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'runner-cpus-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'bin'));
+    fs.writeFileSync(path.join(dir, 'bin', 'Runner.Listener'), '#!/bin/sh\ngrep Cpus_allowed_list /proc/self/status\n', { mode: 0o755 });
+    const item = { name: 't1', root: dir };
+    const [file, args] = listenerCommand([item], item, 1, false);
+    assert.match(spawnSync(file, args, { encoding: 'utf8' }).stdout, /^Cpus_allowed_list:\s+0$/mu);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('scaler starts one registered listener and logs it (fake runner root)', { skip: process.platform === 'win32' }, async () => {
