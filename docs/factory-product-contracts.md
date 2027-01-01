@@ -47,7 +47,6 @@ jev-ultrafastはPythonの公開package metadata、checkout revisionを読み、a
 ### 基盤toolchain
 
 - `claude-code`、`codex-cli`、`grok-build`は基盤toolchainでありコア製品ではない。公式installer／package manager／self-updateだけを使い、内部状態や認証を変更しない。
-- Grok Desktop / AFKのCommunity overlayは製品IDを増やさない。工場との接続と両repoを跨ぐ順序だけを[overlay契約](factory-grok-build-community-overlay.md)が所有し、build・deploy・release・state・recoveryは各overlay repoが所有する。
 - OracleとObserverは現役製品集合へ戻さない。履歴とrollback可否は[生成された現行状態](factory-current-state.md)およびarchiveから読む。
 
 ### `observer`

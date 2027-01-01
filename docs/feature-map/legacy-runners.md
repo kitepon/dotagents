@@ -27,9 +27,8 @@ install.shは各binを拡張子なしリンクで配布。`factory-reporter-sche
 | `oracle-mcp-stable.sh`→`oracle-chrome-shim.sh` | ORACLE_NODE_BIN/ORACLE_DISTまたはnode/npm global-rootを解決しMCPまたは明示cliへexec。Socket.setTypeOfServiceの例外guardを注入。ChromeはOS別探索/明示env、固定負座標を追加してexec | entry/Chrome欠測は非0。exec先の終了を引継ぎ、専用rollback/取消掃除なし。固定座標は非可視保証ではない。通常GPT経路への切替や実ブラウザ起動は今回なし |
 | `verify-install.sh`、Codexの`skills/oracle/SKILL.md` | wrapper実行可能性と明示互換利用の接点。config applier/setupのOracle removalは既[親設定](configuration.md)が所有 | 実行可能性検査を製品認証/利用成功にしない。外部MCP登録/実利用は未確定 |
 | `sync-sweep.sh` | 明示rootまたは既定Developer直下を列挙しrepoごとfetch、branch/ahead/dirty/stash/ignored候補をMarkdown stdoutへ | repoごとの失敗は行の注記へ残し続行。全repoの成功集約exit/保存台帳は持たない。worktreeの.git fileはdirectory判定で非git扱いになる。修理/他repo操作は今回なし |
-| `update-grok-community-overlay.sh` | 明示root/env、任意--pushを製品所有scripts/update-overlay.shへdesktop→AFKの順に委譲 | 不正引数exit2/入口欠測exit1、set-eで失敗時打切り。先行成功をrollbackしない。製品内部のbuild/検証/公開契約を引き取らない |
 
-wrapperにはinstallのbin glob以外の自動起動callerをliteral検索で確認できないものがあり、外部の利用者caller不存在とはしない。`tests/oracle/wrappers.sh`全文は偽Node/Chromeのargv引継ぎ、`tests/wire-v6/wire-v6.test.mjs`該当caseは二製品への順序とpush引数を検査する。sync-sweep専用fixtureは候補索引で未確認。Makefile test-oracle/wire globとの接続を記録し、実行はしていない。
+wrapperにはinstallのbin glob以外の自動起動callerをliteral検索で確認できないものがあり、外部の利用者caller不存在とはしない。`tests/oracle/wrappers.sh`全文は偽Node/Chromeのargv引継ぎ。sync-sweep専用fixtureは候補索引で未確認。Makefile test-oracle/wire globとの接続を記録し、実行はしていない。
 
 runner関連fixtureはscheduler.test.mjsのwire別生成/非0/legacy lock/live/dead owner、lattice-cutover/wire-v4.test.mjsの必須製品差、finalize-report.test.mjsのreport-id再利用、caveat-entry-cliのv9flag等。今回読んだsectionと全fileを当席phase14-source-review.jsonで区別する。全fixture本文/全OS/同時実行・電断・未知callerは未完。既成功122/60/native13/4host試験の無根拠反復はしない。
 

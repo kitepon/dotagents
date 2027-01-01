@@ -45,7 +45,6 @@ ADR本文と状態は裁定時点の不変記録であり、後から改稿し�
 |---|---|
 | [factory-current-state.md](factory-current-state.md) | 管理製品・区分・現役wire・本番endpointの**生成された現行値** |
 | [factory-product-contracts.md](factory-product-contracts.md) | 公開version/diagnostics入口・adapter projection・privacyだけを持つ**統合台帳** |
-| [factory-grok-build-community-overlay.md](factory-grok-build-community-overlay.md) | 公式 Grok Build CLI とは別の、自前 Desktop / AFK overlay。コア製品IDを増やさない |
 | [factory-host-product-matrix.md](factory-host-product-matrix.md) | host別の期待状態（required／optional／unsupported／not_applicable）と親別connector |
 | [factory-reporter-runbook.md](factory-reporter-runbook.md) | 工場clientの設定・収集・送信・outbox・scheduler・wire互換とhost別rollback。server側はServerManagerへ委譲 |
 | `wire-vN-design.md` | wire major各版の固定契約。現役とrollback先は[工場の現行状態](factory-current-state.md)を参照し、過去版は履歴として凍結する |

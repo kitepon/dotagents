@@ -9,7 +9,7 @@ Claude Code と Codex の自作 skill / slash command / rule を複数端末で�
 ### 開発工場の定義（所有境界）
 
 - **開発工場そのものはdotagents**。dotagentsを「工場の一部」「司令室だけ」「ServerManagerと並ぶ一方のcontrol plane」と再定義しない。全端末・全projectの規範、導入、更新、親別配線、互換契約、検証、上流追従をここが統括する。
-- 製品数・区分・現役wire・本番endpointは[工場の現行状態](docs/factory-current-state.md)が正。**LatticeはCodegraphを完全吸収した正式後継であり、独立Codegraphはretired／not_applicableの履歴だけを保持して現役製品・依存・配線に含めない。** 製品ごとの恒久契約は[製品契約台帳](docs/factory-product-contracts.md)、host対応と構造的`unsupported`は[host matrix](docs/factory-host-product-matrix.md)、Oracleの利用局面は[shared/runbooks/02_models.md](shared/runbooks/02_models.md)が正。Mac自前 Desktop と main-server 自前 AFK はコアIDを増やさない Community overlay で、正典は[factory-grok-build-community-overlay.md](docs/factory-grok-build-community-overlay.md)。
+- 製品数・区分・現役wire・本番endpointは[工場の現行状態](docs/factory-current-state.md)が正。**LatticeはCodegraphを完全吸収した正式後継であり、独立Codegraphはretired／not_applicableの履歴だけを保持して現役製品・依存・配線に含めない。** 製品ごとの恒久契約は[製品契約台帳](docs/factory-product-contracts.md)、host対応と構造的`unsupported`は[host matrix](docs/factory-host-product-matrix.md)、Oracleの利用局面は[shared/runbooks/02_models.md](shared/runbooks/02_models.md)が正。
 - 工場の現行値（製品数・wire・runner）は`lib/factory/deployment-contract.mjs`を正本にし、`node bin/render-current-docs.mjs --write`で[工場の現行状態](docs/factory-current-state.md)を生成する。`make lint-current-docs`は生成物のずれと、履歴以外の文書のlocal link切れだけを検出する。
 - **BugHubは独立した製品ではなく、ServerManager内部のコンポーネント**。既存の読み取り専用集約、報告元アプリによる重大度決定、`resolve` / `reopen`、`/ai`という契約を守り、各製品のversion・bug・compatibility結果を統括する連携先として活用する。
 - 製品固有の所属・専用ツール・実行環境を工場の共通規範の前提へ持ち込まない。dotagentsはそれらを複製せず統合契約を所有し、ServerManager/BugHubはdotagentsの代わりに工場方針を決めたり製品状態を直接書き換えたりしない。

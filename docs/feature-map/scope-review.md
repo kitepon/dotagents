@@ -16,7 +16,7 @@
 | GPT/Rabbit観測 | [観測入口](gpt-observation.md)、[writer/authority](deployment.md) | 通常閉鎖/過去限定scopeを保持。実permit/issuer/store/resource/allwriterは未確定 |
 | Caveat managed/private候補 | [collectorと保持](caveat-evidence.md) | 実worker/channel/raw保存は未接続候補。synthetic fixtureを実OS受入にしない |
 | 親hook/skill/model | [harness](harness.md)、[モデル](model-selection.md) | 実session発火と動的利用、fixture全枝。1Password任意化は全体完了後別差分 |
-| 互換wrapper/補助relay | [runner](legacy-runners.md)、[setup](setup.md)、[CI配布](ci-distribution.md) | Oracle/sync/Community/公開setupのliteral接点を確認。外部利用不存在とはしない |
+| 互換wrapper/補助relay | [runner](legacy-runners.md)、[setup](setup.md)、[CI配布](ci-distribution.md) | Oracle/sync/公開setupのliteral接点を確認。外部利用不存在とはしない |
 | CI/文書/配布 | [CI配布](ci-distribution.md) | ADR0136要件の実装差、実3OS full/branch protection/公開受入。Windows marker説明は訂正済み |
 
 本文確認はsourceの責任と受渡しを説明する根拠であり、実動作の受入とは別である。他製品内部/Host/他writerを対象へ取り込まない。

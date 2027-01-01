@@ -17,7 +17,5 @@ flowchart TB
   receipt --> release
   installer --> oracle[Explicit Oracle compatibility / exec Node and Chrome]
   installer --> sweep[Explicit sync sweep / repo fetch and stdout table]
-  installer --> overlay[Explicit Community relay / desktop then AFK]
-  overlay --> product[Product-owned update script / push only when requested]
   owners --> acl[ownerOnlyAcl / validated Windows PS7 or POSIX mode]
   receipt --> acl

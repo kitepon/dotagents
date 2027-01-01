@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -54,48 +54,6 @@ test('wire v6のCodex routing診断は正典のmulti_agent_v2を検査する', a
   const source = await readFile(resolve(import.meta.dirname, '../../lib/factory/v5.mjs'), 'utf8');
   assert.match(source, /features\\\.multi_agent_v2/u);
   assert.doesNotMatch(source, /features\\\.multi_agent_v4/u);
-});
-
-test('Community overlay接続器は製品所有入口だけを呼ぶ', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'community-overlay-entrypoint-'));
-  try {
-    const desktop = join(root, 'desktop');
-    const afk = join(root, 'afk');
-    const log = join(root, 'calls.log');
-    const wrapper = resolve(import.meta.dirname, '../../bin/update-grok-community-overlay.sh');
-    const source = await readFile(wrapper, 'utf8');
-
-    assert.match(source, /scripts\/update-overlay\.sh/u);
-    assert.doesNotMatch(source, /git -C|vitest|electron-builder|docker compose|force-with-lease/u);
-
-    for (const [directory, name] of [[desktop, 'desktop'], [afk, 'afk']]) {
-      await mkdir(join(directory, 'scripts'), { recursive: true });
-      await writeFile(
-        join(directory, 'scripts', 'update-overlay.sh'),
-        `#!/bin/sh\nprintf '%s:%s\\n' '${name}' "$*" >> "$OVERLAY_CALL_LOG"\n`,
-        { mode: 0o755 },
-      );
-    }
-
-    const result = await runBash(wrapper, ['--push'], {
-      GROK_COMMUNITY_DESKTOP: desktop,
-      GROK_COMMUNITY_AFK: afk,
-      OVERLAY_CALL_LOG: log,
-    });
-    assert.equal(result.code, 0, result.stderr);
-    assert.equal(await readFile(log, 'utf8'), 'desktop:--push\nafk:--push\n');
-
-    await writeFile(log, '');
-    const localResult = await runBash(wrapper, [], {
-      GROK_COMMUNITY_DESKTOP: desktop,
-      GROK_COMMUNITY_AFK: afk,
-      OVERLAY_CALL_LOG: log,
-    });
-    assert.equal(localResult.code, 0, localResult.stderr);
-    assert.equal(await readFile(log, 'utf8'), 'desktop:\nafk:\n');
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
 });
 
 const product = (contractVersion = '6.0') => ({
