@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { FACTORY_RUNNERS } from '../../lib/factory/deployment-contract.mjs';
-import { MIN_JOB_MS, RECONNECT_MS, REFRESH_MS, createSleeper, decide, idleFraction, listenerCommand, listenerEnd, memorystatusBytes, rootProcesses } from '../../lib/factory/runner-scaler.mjs';
+import { MIN_JOB_MS, RECONNECT_MS, REFRESH_MS, createSleeper, decide, idleFraction, listenerCommand, listenerEnd, memorystatusBytes, rootProcesses, gameState, signalFresh } from '../../lib/factory/runner-scaler.mjs';
 
 // docs/feature-map/runner-capacity.md: state diagram and decide() rules.
 const NOW = 10 * REFRESH_MS;
@@ -152,7 +152,7 @@ test('config generator emits each seat pool from the contract', () => {
   for (const seat of FACTORY_RUNNERS) {
     const result = spawnSync(process.execPath, ['bin/factory-runner-scaler-config.mjs', seat.label, '/tmp/x.log'], { encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
-    const expected = { label: seat.label, jobGiB: seat.jobGiB, reserveGiB: seat.reserveGiB, maxLoadPerCpu: seat.maxLoadPerCpu, maxRunning: seat.maxRunning, maxIdle: seat.maxIdle, cpusPerJob: seat.cpusPerJob, log: '/tmp/x.log', instances: seat.instances.map((item) => ({ ...item })) };
+    const expected = { label: seat.label, jobGiB: seat.jobGiB, reserveGiB: seat.reserveGiB, maxLoadPerCpu: seat.maxLoadPerCpu, maxRunning: seat.maxRunning, maxIdle: seat.maxIdle, cpusPerJob: seat.cpusPerJob, gameSignal: seat.gameSignal, yieldFile: seat.yieldFile, log: '/tmp/x.log', instances: seat.instances.map((item) => ({ ...item })) };
     assert.deepEqual(JSON.parse(result.stdout), JSON.parse(JSON.stringify(expected)));
   }
   assert.notEqual(spawnSync(process.execPath, ['bin/factory-runner-scaler-config.mjs', 'nope', '/tmp/x.log']).status, 0);
@@ -167,6 +167,34 @@ test('cpusPerJob gives each pool root its own CPU block; seats without it and Wi
   const [item] = seat.instances;
   assert.deepEqual(listenerCommand(seat.instances, item, undefined, false), [path.join(item.root, 'bin', 'Runner.Listener'), ['run', '--once']]);
   assert.deepEqual(listenerCommand(seat.instances, item, 8, true)[1], ['run', '--once']);
+});
+
+test('game: set after a steady GPU minute or low memory, cleared after five quiet minutes', () => {
+  const step = (state, now, gpu, freeGiB = 20) => gameState(state, { now, gpu, freeGiB });
+  let state = step({ on: false, busySince: null, lastBusy: 0 }, 0, 80);
+  state = step(state, 30_000, 80);
+  assert.equal(state.on, false);
+  assert.equal(step(step(state, 45_000, 5), 60_000, 80).on, false, 'a dip restarts the minute');
+  state = step(state, 60_000, 80);
+  assert.equal(state.on, true);
+  assert.equal(step(state, 359_999, null).on, true);
+  assert.equal(step(state, 360_000, 5).on, false);
+  assert.equal(step({ on: false, busySince: null, lastBusy: 0 }, 0, null, 3.9).on, true);
+});
+
+test('yield: a fresh signal keeps one job, a stale or missing one does not', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'runner-game-'));
+  try {
+    const file = path.join(dir, 'signal');
+    assert.equal(signalFresh(file), false);
+    fs.writeFileSync(file, '');
+    assert.equal(signalFresh(file), true);
+    assert.equal(signalFresh(file, Date.now() + 121_000), false);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  const roots = [1, 2, 3].map((n) => ({ name: `u${n}`, registered: true, running: n === 1, busy: n === 1, failed: false, lastRun: Date.now() }));
+  const look = (yielding) => decide({ roots, cpuIdle: 0.9, availGiB: 20, jobGiB: 3, reserveGiB: 2, maxRunning: 6, yielding, now: Date.now() });
+  assert.equal(look(false).action, 'start');
+  assert.deepEqual([look(true).action, look(true).gate], [null, 'game']);
 });
 
 test('a pinned listener and its children run on the block', { skip: process.platform !== 'linux' }, () => {

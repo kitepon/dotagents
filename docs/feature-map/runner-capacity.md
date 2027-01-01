@@ -134,6 +134,41 @@ stateDiagram-v2
 
 An unpinned listener started by an older scaler keeps all CPUs until it exits; the host apply recycles idle listeners.
 
+## Fox yields to games (`fox-linux`, 2027-01-01)
+
+Rule: **while a game runs on Fox, the `fox-linux` scaler starts no listener beyond one; running jobs finish.** The Windows scaler decides (it already runs on Windows every 30 s as the factory runner) and the Linux scaler only reads a signal file.
+
+- Game: whole-GPU utilisation (`nvidia-smi`) at least 30 % in every look over 60 s, or less than 4 GiB of Windows memory available. It ends after 5 minutes with neither. The per-process "GPU Engine" counters are closed to the runner principal (probe, CI run 53118029039), so the Owner's other heavy GPU work counts too.
+- Signal: while the game lasts, the Windows scaler touches `/home/factory-runner/fox-game-signal` in `Ubuntu-24.04-ci` through `wsl.exe`. A file older than 2 minutes, or none, means no game, so a stopped Windows side gives the seat back by itself. It protects the Owner's machine, withholds only a start, and needs no reset.
+- Misses: games that use little GPU, and paused games. Thresholds are not yet calibrated with a real game.
+- Limit: listeners already idle when a game starts may each still take one job (the scaler never signals one, see "No stop signal"); none of them is started again beyond one.
+
+### Yield function diagram
+
+```mermaid
+flowchart LR
+  smi["nvidia-smi + Windows free memory"] --> state["gameState()"]
+  state -->|on| touch["wsl.exe touch signal"]
+  fresh["signalFresh()"] --> cap["decide(): cap 1"]
+```
+
+### Yield data flow
+
+```mermaid
+flowchart LR
+  contract[(deployment contract)] -->|gameSignal, yieldFile| config[(scaler configs)]
+  gpu[GPU percent, free memory] --> win[Windows scaler] -->|mtime| file[(signal file in the distro)] -->|age| linux[fox-linux scaler] --> starts[listener starts]
+```
+
+### Yield state diagram
+
+```mermaid
+stateDiagram-v2
+  normal --> yielding: 60 s of GPU >= 30 %, or free < 4 GiB (signal fresh)
+  yielding --> normal: 5 min with neither, then the file ages out (2 min)
+  yielding --> normal: Windows scaler stopped (file ages out)
+```
+
 ## Job-end workspace cleanup (linux-workstation)
 
 Why: a slot keeps a job's workspace until the same repository is checked out there again, and `actions/checkout` sets `gc.auto=0`, so packs pile up. On 2026-12-31 Rabbit's root disk fell to 3.5 GB free: 52.6 GB of workspaces, 21.0 GB of it `.git`. After a job ends, its workspace holds only `.git`, or nothing.
@@ -299,7 +334,7 @@ flowchart LR
 | idle, started without `--once` | host apply, no Runner.Worker | stopped | recycled once by the apply (Linux, Mac: SIGINT; Windows: ended with the task) |
 | idle | `running > desired` (headroom gone, or a refresh extra) | idle | no stop. The scaler never signals a listener: see "No stop signal" |
 
-`busy` = roots with a Runner.Worker. `headroom` = CPU idle >= 30 % (60 s window complete) AND (no `maxLoadPerCpu`, or 1-minute load average / logical CPUs <= `maxLoadPerCpu`) AND available memory >= `(idle + 1) * jobGiB + reserveGiB`, `idle = running - busy` (every idle listener may take a job at any time). `cap = min(registered, maxRunning ?? registered)`; `desired = clamp(busy + (headroom ? 1 : 0), 1, cap)`; busy >= cap fails headroom with gate `max` (logged as a hold). One action per tick. Guards (named protection): a busy listener is never stopped (running job = data loss); at least one listener is wanted (Owner minimum); between a job's end and the next connection a seat can have none for some seconds, and jobs wait in GitHub's queue; the cap only withholds a start (protects the running jobs' CPU, the 2026-11-13 Mac and 2026-11-14 Fox failures) and frees by itself when the job ends. All leave by themselves: the job ends, or more load arrives.
+`busy` = roots with a Runner.Worker. `headroom` = CPU idle >= 30 % (60 s window complete) AND (no `maxLoadPerCpu`, or 1-minute load average / logical CPUs <= `maxLoadPerCpu`) AND available memory >= `(idle + 1) * jobGiB + reserveGiB`, `idle = running - busy` (every idle listener may take a job at any time). `cap = min(registered, maxRunning ?? registered)`, or 1 on `fox-linux` while a game signal is fresh (gate `game`; see "Fox yields to games"); `desired = clamp(busy + (headroom ? 1 : 0), 1, cap)`; busy >= cap fails headroom with gate `max` (logged as a hold). One action per tick. Guards (named protection): a busy listener is never stopped (running job = data loss); at least one listener is wanted (Owner minimum); between a job's end and the next connection a seat can have none for some seconds, and jobs wait in GitHub's queue; the cap only withholds a start (protects the running jobs' CPU, the 2026-11-13 Mac and 2026-11-14 Fox failures) and frees by itself when the job ends. All leave by themselves: the job ends, or more load arrives.
 
 ### No stop signal (2026-12-30)
 
