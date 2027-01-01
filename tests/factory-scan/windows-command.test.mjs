@@ -32,6 +32,13 @@ process.stdin.on('end', () => {
   return { root, bin, executable, env };
 }
 
+test('絶対pathのexeはPowerShellの解決を挟まず起動する', async () => {
+  // pwshの無いLinuxでは、解決を挟むとPowerShell 7の導入errorになりENOENTが返らない。
+  const result = await run('C:\\dotagents-absent\\ssh.exe', [], { platform: 'win32', timeoutMs: 10000 });
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'ENOENT');
+});
+
 test('Windows標準起動は絶対exeと公開ps1で引数・stdin・cwd・envを保持する', windowsOnly, async (t) => {
   const box = await fixture(t);
   const args = ['a b', "single'quote", 'double"quote', '$env:PATH', '$(throw 1)', '; exit 99', '日本語', ''];

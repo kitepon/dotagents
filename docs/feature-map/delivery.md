@@ -88,7 +88,7 @@ flowchart LR
 
 ## Hourly run on a slow Windows host: pre-send retry and kept failure reason
 
-On Fox, ESET HIPS can hold every `pwsh.exe` start for 4–8 s, one at a time (measured 2027-01-02). Owner-only ACLs are therefore applied with System32 `whoami.exe` and `icacls.exe`, never with pwsh. The one PowerShell 7 identity probe allows 30 s. Product probes still start pwsh under their own 60 s limit. The hourly run (not post-update, not finalize) tries each step before sending up to 3 times, 60 s apart. Windows discards the launcher's stderr, so the runner appends each failed attempt and the final failure to `scheduler.log` in its state directory; macOS and Linux schedulers already redirect stderr there. No port, wire, config or receipt change.
+On Fox, ESET HIPS can hold every `pwsh.exe` start for 4–8 s, one at a time (measured 2027-01-02). Owner-only ACLs are therefore applied with System32 `whoami.exe` and `icacls.exe`, never with pwsh. The relay `ssh.exe` is an absolute path and starts directly, so `flush` starts no pwsh and stays within its 10 s send limit. The one PowerShell 7 identity probe allows 30 s. Product probes still start pwsh under their own 60 s limit. The hourly run (not post-update, not finalize) tries each step before sending up to 3 times, 60 s apart. Windows discards the launcher's stderr, so the runner appends each failed attempt and the final failure to `scheduler.log` in its state directory; macOS and Linux schedulers already redirect stderr there. No port, wire, config or receipt change.
 
 ### Hourly run: function
 
