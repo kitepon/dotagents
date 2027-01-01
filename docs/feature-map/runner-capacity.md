@@ -2,14 +2,14 @@
 
 [Overall index](../09_feature-map.md) / [factory-ci runbook](../../shared/runbooks/factory-ci.md) / [contract](../../lib/factory/deployment-contract.mjs) / [current state](../factory-current-state.md) / [setup](setup.md) / [CI](ci-distribution.md)
 
-Why: on 2026-11-08 the Owner directed parallel CI on existing factory hardware, then (11:1x JST) "decide the parallelism dynamically from real load, Mac too, minimum 1; CPUs dynamic too". The fixed design of the same morning (Rabbit 2 / Fox 3 instances, one pinned CPU set each, CPUs 0-7 reserved) is replaced: each seat keeps a POOL of registered runner instances under the SAME host label and the SAME dedicated non-admin principal, and ONE scaler per host decides from measured CPU idle, run-queue load (where the seat sets a limit) and available memory how many listeners run (1 to pool size). No CPU affinity except the Fox per-job CPU budget (2026-11-14, below); elsewhere every job sees all CPUs (`os.availableParallelism()`); every job runs at low priority, so the Owner's interactive work wins and also lowers the measured idle, which stops further scale-up.
+Why: on 2026-11-08 the Owner directed parallel CI on existing factory hardware, then (11:1x JST) "decide the parallelism dynamically from real load, Mac too, minimum 1; CPUs dynamic too". The fixed design of the same morning (Rabbit 2 / Fox 3 instances, one pinned CPU set each, CPUs 0-7 reserved) is replaced: each seat keeps a POOL of registered runner instances under the SAME host label and the SAME dedicated non-admin principal, and ONE scaler per host decides from measured CPU idle, run-queue load (where the seat sets a limit) and available memory how many listeners run (1 to pool size). No CPU affinity except the per-job CPU budgets of the two Fox seats (below); elsewhere every job sees all CPUs (`os.availableParallelism()`); every job runs at low priority, so the Owner's interactive work wins and also lowers the measured idle, which stops further scale-up.
 
 ## Pool (source of truth: `FACTORY_RUNNERS[]` in `lib/factory/deployment-contract.mjs`)
 
 | Seat label | Pool (instances, roots) | Basis | `jobGiB` / `reserveGiB` / `maxLoadPerCpu` / `maxRunning` / `maxIdle` |
 | --- | --- | --- | --- |
 | `linux-workstation` (Rabbit, 24 logical, 60 GiB) | `factory-linux-rabbit-u`..`-u5`, `/home/factory-runner/actions-runner`, `-2`..`-5` | ~4 GiB largest job sample | 4 / 4 / none / pool / none |
-| `fox-linux` (WSL2 on Fox, 16 vCPU / 12 GiB cap) | `factory-linux-fox-u`..`-u4`, same roots as Rabbit | design 2026-12-29, see "Second Linux seat" | 4 / 4 / none / 2 / none |
+| `fox-linux` (WSL2 on Fox, 24 vCPU / 20 GB cap) | `factory-linux-fox-u`..`-u4`, same roots as Rabbit | see "Second Linux seat" and "Linux per-job CPU block" | 3 / 2 / none / 4 (`cpusPerJob` 6) / none |
 | `windows-native` (Fox, 32 logical, 61.6 GB) | `factory-windows-fox-u`..`-u8`, `C:\actions-runner-dotagents-u`, `-u2`..`-u8` | 1.86 GB private max per Lattice job (09:50-10:40 JST); reserve 12 GiB because the Owner's workloads page the host (see "Fox memory reserve"; per-job CPUs: see "Fox per-job CPU budget" | 3 / 12 / none (Windows has no load average) / 4 (`cpusPerJob` 8) / 1 |
 | `macos-native` (Mac M5, 10 logical, 24 GB, Owner laptop) | `factory-macos-m5-u`..`-u3`, `/Users/factory-runner/actions-runner`, `-2`, `-3` | one Lattice job tree 1.32 GB RSS (14:1x JST); laptop with swap in use, so 6 GiB stays for the Owner. Load: see "Mac load gate"; concurrency: see "Mac concurrency cap" | 3 / 6 / 1.0 / 1 / none |
 
@@ -96,6 +96,43 @@ The organization readback (runner names, status, labels) is done by the CI host 
 | keepalive running | the script itself exits | `fox-linux` can go offline until the next task start (Fox host owner restarts the task while idle) |
 
 Protection of the hook (privilege escalation, secret exposure): the hook has no check of its own. The folder must not be writable by ordinary users, so that nobody can plant the script or a neighbour where it is absent. **The Fox host owner removes the `Users` create right on `C:\ProgramData\fox-wsl-ci`.**
+
+## Linux per-job CPU block (`fox-linux`, 2026-12-31)
+
+Why: at 14:11-14:16 JST on 2026-12-31 four `fox-linux` jobs each started 23 test processes (one per visible CPU minus one) on 24 CPUs and all four failed on time limits. A seat with `cpusPerJob` (6) therefore pins each pool root to a fixed block by pool index: `u` 0-5, `u2` 6-11, `u3` 12-17, `u4` 18-23. The scaler starts the listener under `/usr/bin/taskset -c`; the worker and every step inherit the affinity, and Node's `availableParallelism()` follows it. Job containers run under the rootless dockerd and are not pinned. Seats without `cpusPerJob` are unchanged; `windows-native` keeps its job-started hook.
+
+The contract also records the WSL2 VM's `.wslconfig` values (`memory=20GB`, `processors=24`, `swap=8GB`); the Fox host owner writes that file, no apply script does. The blocks need `maxRunning × cpusPerJob <= processors`: a block wholly outside the VM's CPUs makes `taskset` fail, logged as an `exit` of that root.
+
+### Per-job CPU block function diagram
+
+```mermaid
+flowchart LR
+  contract["FACTORY_RUNNERS fox-linux: cpusPerJob"] --> gen["factory-runner-scaler-config.mjs"]
+  gen -->|config JSON| cmd["listenerCommand(): block by pool index"]
+  cmd --> start["startListener(): taskset -c block Runner.Listener run --once"]
+  start --> job["Runner.Worker and steps inherit the block"]
+```
+
+### Per-job CPU block data flow
+
+```mermaid
+flowchart LR
+  contract[(deployment contract)] -->|cpusPerJob, instances| config[(scaler config)]
+  config -->|pool index| range["CPU range first-last"]
+  range -->|affinity| listener[listener process] -->|inherited| steps[job steps]
+```
+
+### Per-job CPU block state diagram
+
+```mermaid
+stateDiagram-v2
+  stopped --> pinned: start (cpusPerJob set, its own block)
+  stopped --> unpinned: start (no cpusPerJob)
+  pinned --> stopped: listener exits, or taskset fails (logged exit)
+  unpinned --> stopped: listener exits
+```
+
+An unpinned listener started by an older scaler keeps all CPUs until it exits; the host apply recycles idle listeners.
 
 ## Job-end workspace cleanup (linux-workstation)
 
