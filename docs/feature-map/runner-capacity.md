@@ -134,6 +134,41 @@ stateDiagram-v2
 
 An unpinned listener started by an older scaler keeps all CPUs until it exits; the host apply recycles idle listeners.
 
+## Short Fox host (`fox-linux`, 2027-01-01)
+
+Rule (Owner: no game detection; remaining resources decide, whoever uses them): **`fox-linux` adds a job only while the Fox Windows host has CPU and memory to spare; running jobs finish.** The Linux scaler sees only the WSL VM, so the Windows scaler (already measuring the host every 30 s as the factory runner) tells it.
+
+- Short: host CPU idle under 10 % (60 s window), or under 12 GiB of Windows memory available. CI's own load counts as used.
+- Signal: while short, the Windows scaler touches `/home/factory-runner/fox-host-short` in `Ubuntu-24.04-ci` through `wsl.exe`. A file older than 2 minutes, or none, means not short, so a stopped Windows side gives the seat back by itself. A fresh file fails headroom (gate `host`): nothing further starts, one listener stays wanted. It protects the other users of Fox, withholds only a start, and needs no reset.
+- Measurement (2027-01-01 JST, 32 logical CPUs, 61.6 GiB): 6 whole suites at once (VM peak 24.5 vCPU and 16.7 GB, run 53115089768) left at least 18.4 GiB available and used 94-100 % of host CPU for about 2 minutes. 12 GiB is the reserve the Windows pool already keeps and leaves 6.4 GiB under that run's low point. Five pinned jobs hold at most 25 of 32 CPUs, so they alone leave about 22 % idle before Windows' own load: 10 % still lets the sixth job start.
+- Limit: listeners already idle when the host turns short may each still take one job (the scaler never signals one, see "No stop signal"). Not measured: 6 `fox-linux` jobs together with busy `windows-native` jobs.
+
+### Yield function diagram
+
+```mermaid
+flowchart LR
+  load["Windows CPU idle + available memory"] --> short["hostShort()"]
+  short -->|true| touch["wsl.exe touch signal"]
+  fresh["signalFresh()"] --> gate["decide(): gate host"]
+```
+
+### Yield data flow
+
+```mermaid
+flowchart LR
+  contract[(deployment contract)] -->|hostSignal, yieldFile| config[(scaler configs)]
+  host[host CPU idle, free memory] --> win[Windows scaler] -->|mtime| file[(signal file in the distro)] -->|age| linux[fox-linux scaler] --> starts[listener starts]
+```
+
+### Yield state diagram
+
+```mermaid
+stateDiagram-v2
+  normal --> yielding: CPU idle under 10 % or free under 12 GiB (signal fresh)
+  yielding --> normal: neither, then the file ages out (2 min)
+  yielding --> normal: Windows scaler stopped (file ages out)
+```
+
 ## Job-end workspace cleanup (linux-workstation)
 
 Why: a slot keeps a job's workspace until the same repository is checked out there again, and `actions/checkout` sets `gc.auto=0`, so packs pile up. On 2026-12-31 Rabbit's root disk fell to 3.5 GB free: 52.6 GB of workspaces, 21.0 GB of it `.git`. After a job ends, its workspace holds only `.git`, or nothing.
@@ -299,7 +334,7 @@ flowchart LR
 | idle, started without `--once` | host apply, no Runner.Worker | stopped | recycled once by the apply (Linux, Mac: SIGINT; Windows: ended with the task) |
 | idle | `running > desired` (headroom gone, or a refresh extra) | idle | no stop. The scaler never signals a listener: see "No stop signal" |
 
-`busy` = roots with a Runner.Worker. `headroom` = CPU idle >= 30 % (60 s window complete) AND (no `maxLoadPerCpu`, or 1-minute load average / logical CPUs <= `maxLoadPerCpu`) AND available memory >= `(idle + 1) * jobGiB + reserveGiB`, `idle = running - busy` (every idle listener may take a job at any time). `cap = min(registered, maxRunning ?? registered)`; `desired = clamp(busy + (headroom ? 1 : 0), 1, cap)`; busy >= cap fails headroom with gate `max` (logged as a hold). One action per tick. Guards (named protection): a busy listener is never stopped (running job = data loss); at least one listener is wanted (Owner minimum); between a job's end and the next connection a seat can have none for some seconds, and jobs wait in GitHub's queue; the cap only withholds a start (protects the running jobs' CPU, the 2026-11-13 Mac and 2026-11-14 Fox failures) and frees by itself when the job ends. All leave by themselves: the job ends, or more load arrives.
+`busy` = roots with a Runner.Worker. `headroom` = CPU idle >= 30 % (60 s window complete) AND (no `maxLoadPerCpu`, or 1-minute load average / logical CPUs <= `maxLoadPerCpu`) AND available memory >= `(idle + 1) * jobGiB + reserveGiB`, `idle = running - busy` (every idle listener may take a job at any time). `cap = min(registered, maxRunning ?? registered)`; on `fox-linux` a fresh host signal also fails headroom (gate `host`; see "Short Fox host"); `desired = clamp(busy + (headroom ? 1 : 0), 1, cap)`; busy >= cap fails headroom with gate `max` (logged as a hold). One action per tick. Guards (named protection): a busy listener is never stopped (running job = data loss); at least one listener is wanted (Owner minimum); between a job's end and the next connection a seat can have none for some seconds, and jobs wait in GitHub's queue; the cap only withholds a start (protects the running jobs' CPU, the 2026-11-13 Mac and 2026-11-14 Fox failures) and frees by itself when the job ends. All leave by themselves: the job ends, or more load arrives.
 
 ### No stop signal (2026-12-30)
 
