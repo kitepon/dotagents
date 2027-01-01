@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { linuxSeat, renderGcService, renderGcTimer, renderScalerUnit, seatFromRunnerFile } from '../../lib/factory/runner-linux.mjs';
+import { linuxSeat, renderGcService, renderGcTimer, renderScalerUnit, seatFromRunnerFile, wslVmDifference } from '../../lib/factory/runner-linux.mjs';
 
 // docs/feature-map/runner-capacity.md "Second Linux seat": the seat choice and the unit texts live on Fox.
 const helper = (args, input = '') => spawnSync(process.execPath, ['bin/factory-runner-linux.mjs', ...args], { input, encoding: 'utf8' });
@@ -17,8 +17,15 @@ test('the seat comes from the first root\'s registered name; anything else stops
   assert.throws(() => linuxSeat('windows-native'), /not a Linux seat/);
 });
 
+test('WSL VM readback reports only what differs from the recorded .wslconfig', () => {
+  const recorded = { memory: '24GB', processors: 30, swap: '8GB' };
+  assert.deepEqual(wslVmDifference(recorded, { processors: 30, memKiB: 23.4 * 1024 ** 2, swapKiB: 8 * 1024 ** 2 }), []);
+  assert.deepEqual(wslVmDifference(recorded, { processors: 24, memKiB: 19.5 * 1024 ** 2, swapKiB: 0 }),
+    ['processors 24 (contract 30)', 'memory 19.5 GiB (contract 24GB)', 'swap 0.0 GiB (contract 8GB)']);
+});
+
 test('fox-linux pool and unit texts', () => {
-  assert.equal(helper(['roots', 'fox-linux']).stdout, ['', '2', '3', '4'].map((n) =>
+  assert.equal(helper(['roots', 'fox-linux']).stdout, ['', '2', '3', '4', '5', '6'].map((n) =>
     `factory-linux-fox-u${n}\t/home/factory-runner/actions-runner${n && `-${n}`}\n`).join(''));
   assert.equal(helper(['unit', 'scaler']).stdout, renderScalerUnit('/usr/bin/node'));
   assert.deepEqual(renderScalerUnit('/usr/bin/node').split('\n'), [

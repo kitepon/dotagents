@@ -161,7 +161,7 @@ test('config generator emits each seat pool from the contract', () => {
 test('cpusPerJob gives each pool root its own CPU block; seats without it and Windows are not pinned', () => {
   const seat = FACTORY_RUNNERS.find((runner) => runner.label === 'fox-linux');
   const blocks = seat.instances.map((item) => listenerCommand(seat.instances, item, seat.cpusPerJob, false));
-  assert.deepEqual(blocks.map(([file, args]) => [file, args[1]]), ['0-5', '6-11', '12-17', '18-23'].map((cpus) => ['/usr/bin/taskset', cpus]));
+  assert.deepEqual(blocks.map(([file, args]) => [file, args[1]]), ['0-4', '5-9', '10-14', '15-19', '20-24', '25-29'].map((cpus) => ['/usr/bin/taskset', cpus]));
   assert.deepEqual(blocks[0][1].slice(2), [path.join(seat.instances[0].root, 'bin', 'Runner.Listener'), 'run', '--once']);
   assert.ok(seat.maxRunning * seat.cpusPerJob <= seat.wslconfig.processors, 'blocks must fit the VM');
   const [item] = seat.instances;
