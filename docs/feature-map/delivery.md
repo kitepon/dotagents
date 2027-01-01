@@ -86,6 +86,48 @@ flowchart LR
 | waiting | another flush still holds the lock when the wait ends | the next pass fails as already sending (exit 1); that flush owns delivery |
 | waiting | another flush ran and released the lock | the next pass reads what is left (an empty outbox ends with exit 0) |
 
+## Hourly run on a slow Windows host: pre-send retry and kept failure reason
+
+On Fox, ESET HIPS can hold every `pwsh.exe` start for 4–8 s, one at a time (measured 2027-01-02). Owner-only ACLs are therefore applied with System32 `whoami.exe` and `icacls.exe`, never with pwsh. The one PowerShell 7 identity probe allows 30 s. Product probes still start pwsh under their own 60 s limit. The hourly run (not post-update, not finalize) tries each step before sending up to 3 times, 60 s apart. Windows discards the launcher's stderr, so the runner appends each failed attempt and the final failure to `scheduler.log` in its state directory; macOS and Linux schedulers already redirect stderr there. No port, wire, config or receipt change.
+
+### Hourly run: function
+
+```mermaid
+flowchart LR
+  runner[schedule runner] --> state[privateState]
+  runner --> scan[factory-scan]
+  runner --> enqueue[reporter enqueue]
+  runner --> flush[reporter flush: owns its resend]
+  state --> acl[scheduler-state ownerOnlyAcl]
+  enqueue --> acl
+  flush --> acl
+  ledger[toolchain ledger] --> acl
+  acl --> native[System32 whoami.exe and icacls.exe]
+  runner --> log[runtime-context appendLogLine]
+```
+
+### Hourly run: data flow
+
+```mermaid
+flowchart LR
+  scan[factory-scan] --> report[(latest-report.json)] --> enqueue[enqueue] --> outbox[(outbox)] --> flush[flush] --> hub[BugHub]
+  scan -- stderr tail and exit code --> runner[schedule runner]
+  enqueue -- stderr tail and exit code --> runner
+  flush -- stderr tail and exit code --> runner
+  runner -- "Windows only: failure line" --> log[(scheduler.log)]
+```
+
+### Hourly run: states
+
+| state | event | next |
+| --- | --- | --- |
+| step before sending, attempt 1 or 2 | step fails | reason logged, waiting 60s |
+| waiting | 60s pass | same step, next attempt (a repeated scan skips the one-time observation) |
+| waiting | process killed | saved report, ACK and outbox remain; the next hourly run starts over |
+| step before sending, attempt 3 | step fails | reason logged, exit 1 |
+| flush | flush fails | reason logged, exit 1, originals kept (flush already resent) |
+| any step | step succeeds | next step, then exit 0 |
+
 ## v9の分割と限定一回観測
 
 通常v9 POSTの413が`report_too_large/split_supported/正のlimit_bytes`を返した場合だけmanifestを生成する。原本最大128 MiB、chunk最大1 MiB、最大128片。元bytesをそのまま切り、report/fragment hash、観測時刻、固定fragment IDを付ける。manifestはtempのsync→rename、POSIX directory syncまで行い、再送でUUIDを振り直さない。
