@@ -3,7 +3,7 @@
 //   seat           stdin = the first root's .runner -> label<TAB>node<TAB>registers<TAB>arm64<TAB>rendered (flags are 0/1)
 //   roots <label>  name<TAB>root, one line per pool instance
 //   unit scaler|gc-service|gc-timer   the fox-linux unit text
-//   vm <label>     compares the running WSL VM with the recorded .wslconfig; reports only
+//   vm <label>     stdin = /proc/meminfo; compares the running WSL VM with the recorded .wslconfig; reports only
 import fs from 'node:fs';
 import os from 'node:os';
 import { FACTORY_RUNNERS } from '../lib/factory/deployment-contract.mjs';
@@ -18,7 +18,8 @@ try {
     for (const { name, root } of linuxSeat(argument).instances) console.log(`${name}\t${root}`);
   } else if (command === 'vm') {
     const { wslconfig } = FACTORY_RUNNERS.find((runner) => runner.label === argument);
-    const meminfo = fs.readFileSync('/proc/meminfo', 'utf8');
+    // The shell passes /proc/meminfo: Windows node cannot open it, Git Bash can (the install test runs there).
+    const meminfo = fs.readFileSync(0, 'utf8');
     const kib = (key) => Number(meminfo.match(new RegExp(`^${key}:\\s+(\\d+)`, 'm'))[1]);
     const differences = wslVmDifference(wslconfig, { processors: os.cpus().length, memKiB: kib('MemTotal'), swapKiB: kib('SwapTotal') });
     console.log(differences.length ? `WARNING: WSL VM differs from .wslconfig in the contract: ${differences.join(', ')}` : 'WSL VM matches .wslconfig in the contract');
