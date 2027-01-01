@@ -18,7 +18,7 @@ try {
     for (const { name, root } of linuxSeat(argument).instances) console.log(`${name}\t${root}`);
   } else if (command === 'vm') {
     const { wslconfig } = FACTORY_RUNNERS.find((runner) => runner.label === argument);
-    // The shell passes /proc/meminfo: Windows node cannot open it, Git Bash can (the install test runs there).
+    // cat pipes /proc/meminfo: native Windows node sees Git Bash's emulated file neither by path nor by redirect (the install test runs there).
     const meminfo = fs.readFileSync(0, 'utf8');
     const kib = (key) => Number(meminfo.match(new RegExp(`^${key}:\\s+(\\d+)`, 'm'))[1]);
     const differences = wslVmDifference(wslconfig, { processors: os.cpus().length, memKiB: kib('MemTotal'), swapKiB: kib('SwapTotal') });

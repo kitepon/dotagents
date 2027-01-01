@@ -158,7 +158,7 @@ fi
 sleep 40
 systemctl is-active "$SERVICE"
 sudo -n -u "$RUNNER_USER" tail -n 5 "$LOG"
-[ "$rendered" = 0 ] || node "$HELPER" vm "$LABEL" </proc/meminfo
+[ "$rendered" = 0 ] || cat /proc/meminfo | node "$HELPER" vm "$LABEL"
 if [ "$registers" = 1 ]; then
   gh api orgs/kitepon/actions/runners --jq '.runners[]|select(.name|startswith("factory-linux-rabbit-u"))|{name,status,busy,labels:[.labels[]|select(.type=="custom")|.name]}'
 else
