@@ -28,7 +28,7 @@ test('未知・不足引数は台帳を作らず拒否し、Windows ACL契約を
   assert.equal((await run(args(file).slice(0, -2))).code, 1);
   await assert.rejects(readFile(file));
   const source = await readFile(CLI, 'utf8');
-  assert.match(source, /import \{ ownerOnlyAcl \} from '\.\.\/lib\/factory\/scheduler-state\.mjs'/u); assert.match(source, /ownerOnlyAcl\(path\)/);
+  assert.match(source, /import \{ ownerOnlyAcl \} from '\.\.\/lib\/factory\/scheduler-state\.mjs'/u); assert.match(source, /ownerOnlyAcl\(temporary\)/);
   const afterRename = source.slice(source.indexOf('await rename(temporary, path)'), source.indexOf('} finally', source.indexOf('await rename(temporary, path)'))); assert.doesNotMatch(afterRename, /ownerOnlyAcl\(path\)/);
 });
 
