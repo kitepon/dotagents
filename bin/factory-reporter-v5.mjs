@@ -3,12 +3,11 @@ import { RABBIT_OBSERVATION_ONCE } from '../lib/factory/rabbit-observation-once.
 // v5/v6はtransport実装だけを共有し、endpoint・state・outbox schemaをmajor別に分離する。
 // runtime error acknowledgementのpayload契約はv4以降で同一のため、その実装を共有する。
 import { randomUUID } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
 import { chmod, lstat, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, platform } from 'node:os';
 import { basename, join } from 'node:path';
 import process from 'node:process';
-import { resolveWindowsPowerShell7 } from '../lib/factory/windows-powershell.mjs';
+import { ownerOnlyAcl } from '../lib/factory/scheduler-state.mjs';
 import { dropSecretCache, resolveSecretCached } from '../lib/factory/op-secret.mjs';
 import { bughubItem, moduleRequest } from '../lib/factory/auth-module-http.mjs';
 import { createFragmentManifest, sendReportFragments, validateFragmentManifest } from '../lib/factory/report-fragments.mjs';
@@ -125,32 +124,6 @@ function locations(stateDir) { return { stateDir, outbox: join(stateDir, 'outbox
 function exact(value, keys, label) { if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== keys.length || Object.keys(value).some((key) => !keys.includes(key))) throw new Error(`${label}が不正です`); }
 function wireEndpoint(config) { if (!config.reporting.enabled) return; let url; try { url = new URL(config.reporting.endpoint); } catch { throw new Error(`${WIRE.major} endpointが不正です`); } if (!['http:', 'https:'].includes(url.protocol) || url.pathname !== WIRE.endpoint || url.search || url.hash) throw new Error(`${WIRE.major} endpointが必要です`); }
 function assertIdentity(config, report) { if (!config.host || config.host.id !== report.host_id || config.host.profile !== report.host_profile) throw new Error('config host identityとreportが一致しません'); }
-function ownerOnlyAcl(path) {
-  if (platform() !== 'win32') return;
-  const script = String.raw`$ErrorActionPreference = 'Stop'
-$p = $env:DOTAGENTS_FACTORY_ACL_TARGET
-if ([string]::IsNullOrWhiteSpace($p) -or -not (Test-Path -LiteralPath $p)) { throw 'ACL target is invalid' }
-$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
-$isDirectory = (Get-Item -LiteralPath $p).PSIsContainer
-if ($isDirectory) {
-  $inherit = [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit
-} else {
-  $inherit = [Security.AccessControl.InheritanceFlags]::None
-}
-$item = Get-Item -LiteralPath $p
-$acl = [IO.FileSystemAclExtensions]::GetAccessControl($item, [Security.AccessControl.AccessControlSections]::Access)
-$acl.SetAccessRuleProtection($true, $false)
-foreach ($existing in @($acl.Access)) { if ($null -ne $existing) { [void]$acl.RemoveAccessRuleAll($existing) } }
-$rule = [Security.AccessControl.FileSystemAccessRule]::new($sid, [Security.AccessControl.FileSystemRights]::FullControl, $inherit, [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow)
-[void]$acl.AddAccessRule($rule)
-[IO.FileSystemAclExtensions]::SetAccessControl($item, $acl)`;
-  const result = spawnSync(resolveWindowsPowerShell7(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], {
-    encoding: 'utf8',
-    env: { ...process.env, DOTAGENTS_FACTORY_ACL_TARGET: path },
-  });
-  if (result.error || result.status !== 0) throw new Error('Windows owner-only ACL設定に失敗しました');
-}
-
 async function ensureState(loc) { for (const directory of [loc.stateDir, loc.outbox, loc.dead, loc.retry]) { await mkdir(directory, { recursive: true, mode: 0o700 }); const info = await lstat(directory); if (info.isSymbolicLink() || !info.isDirectory()) throw new Error('state pathが不正です'); if (platform() !== 'win32' && (info.mode & 0o077) !== 0) await chmod(directory, 0o700); else ownerOnlyAcl(directory); } }
 async function entries(loc) { await ensureState(loc); const names = (await readdir(loc.outbox)).filter((name) => name.endsWith('.json')).sort(); const result = []; for (const name of names) { const file = join(loc.outbox, name); try { const info = await stat(file); result.push({ name, file, size: info.size, mtimeMs: info.mtimeMs }); } catch {} } return result; }
 async function stats(loc) { const value = await entries(loc); return { count: value.length, bytes: value.reduce((sum, item) => sum + item.size, 0) }; }

@@ -38,7 +38,7 @@ runner関連fixtureはscheduler.test.mjsのwire別生成/非0/legacy lock/live/d
 
 ## scheduler stateの実関数と検証
 
-`lib/factory/scheduler-state.mjs`は`privateState(state)`、`withLock(state, task)`、`ownerOnlyAcl(path)`だけをexportする。v2/v4は前2つ、v5は3つを相対importし、v6-v9は既relayからv5へ入る。state path/config/OFF/PATH補完とtask内scan/reuse/enqueue/flush/receiptは各runnerが所有する。v5のwriteStateJsonはtemp/rename後に同じACLを使う。installのbinリンクと元repo/libの相対接続を使い、新CLI/env/HOME linkは無い。
+`lib/factory/scheduler-state.mjs`は`privateState(state)`、`withLock(state, task)`、`ownerOnlyAcl(path)`だけをexportする。v2/v4は前2つ、v5は3つを相対import（v5 reporterと基盤CLI台帳も同じownerOnlyAclを使う）し、v6-v9は既relayからv5へ入る。state path/config/OFF/PATH補完とtask内scan/reuse/enqueue/flush/receiptは各runnerが所有する。v5のwriteStateJsonはtemp/rename後に同じACLを使う。installのbinリンクと元repo/libの相対接続を使い、新CLI/env/HOME linkは無い。
 
 module内部のparseLockOwner/processIsAlive/publishContender/releaseContender/rejectLegacyLock/acquireContenderは非公開。前述のowner検査と原本保持、例外/finallyをそのまま移した。task返値/throwは自nonce解放後に伝搬し、解放失敗も隠さない。上位の部分report/ACK/queueを巻き戻さず、強制終了/電断/全子孫終了の保証も増やさない。
 
