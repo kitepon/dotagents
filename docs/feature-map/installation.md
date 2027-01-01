@@ -24,6 +24,37 @@
 | 実fileまたは他のsymlink | install実行 | 触らない |
 | 無し | install実行 | 無しのまま |
 
+## 退役linkの図
+
+### 機能図
+
+```mermaid
+flowchart TB
+  caller[OS setup / daily updater] --> install[install.sh]
+  install --> retire[remove_retired_link]
+  install --> link[link_one for current assets]
+```
+
+### データフロー図
+
+```mermaid
+flowchart LR
+  list[retired entry and fixed expected targets] --> compare[remove_retired_link]
+  home[HOME link target] --> compare
+  compare -->|match| removed[link removed from HOME]
+  compare -->|no match| kept[left untouched]
+```
+
+### 状態遷移図
+
+```mermaid
+stateDiagram-v2
+  retired_link --> absent: install, target matches
+  retired_link --> retired_link: removal fails, nonzero exit, next run retries
+  other_file_or_link --> other_file_or_link: install, untouched
+  absent --> absent: install
+```
+
 ## callerと設定・test/fixture
 
 ### Recipient-based language policy (2026-11-06)
