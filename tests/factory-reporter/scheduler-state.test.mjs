@@ -41,7 +41,9 @@ for (const major of ['v2', 'v4', 'v5', 'v9']) {
     assert.equal(blocked.code, 1);
     assert.match(blocked.stderr, /すでに実行中/);
     assert.equal(await readFile(path, 'utf8'), bytes);
-    assert.deepEqual(await readdir(state), [`schedule.lock.${nonce}.owner`]);
+    // Windowsでは拒否の理由がscheduler.logに残る。
+    assert.deepEqual((await readdir(state)).filter((name) => name !== 'scheduler.log'), [`schedule.lock.${nonce}.owner`]);
+    if (process.platform === 'win32') assert.match(await readFile(join(state, 'scheduler.log'), 'utf8'), /すでに実行中/u);
     await rm(path);
     const empty = await runFixtureChild(runner, ['--config', config], { root });
     assert.equal(empty.code, 0, empty.stderr);
@@ -94,10 +96,10 @@ test('Windows ACL uses only System32 native tools and leaves the current user al
   const spawn = (file, args) => { calls.push([file, args]); return { status: 0, stdout: '"host\\\\user","S-1-5-21-1-2-3-1001"\r\n' }; };
   ownerOnlyAcl('C:\\state', { spawn, os: 'win32', isDirectory: () => true });
   ownerOnlyAcl('C:\\state\\a.json', { spawn, os: 'win32', isDirectory: () => false });
-  assert.deepEqual(calls.map(([file]) => file.split('\\').slice(-2).join('/')), ['System32/whoami.exe', 'System32/icacls.exe', 'System32/icacls.exe', 'System32/icacls.exe', 'System32/icacls.exe']);
+  assert.deepEqual(calls.map(([file]) => file.split('\\').slice(-2).join('/')), ['System32/whoami.exe', 'System32/icacls.exe', 'System32/icacls.exe', 'System32/whoami.exe', 'System32/icacls.exe', 'System32/icacls.exe']);
   assert.deepEqual(calls[1][1], ['C:\\state', '/reset']);
   assert.deepEqual(calls[2][1], ['C:\\state', '/inheritance:r', '/grant:r', '*S-1-5-21-1-2-3-1001:(OI)(CI)(F)']);
-  assert.deepEqual(calls[4][1], ['C:\\state\\a.json', '/inheritance:r', '/grant:r', '*S-1-5-21-1-2-3-1001:(F)']);
+  assert.deepEqual(calls[5][1], ['C:\\state\\a.json', '/inheritance:r', '/grant:r', '*S-1-5-21-1-2-3-1001:(F)']);
   assert.throws(() => ownerOnlyAcl('C:\\state', { spawn: () => ({ status: 5 }), os: 'win32', isDirectory: () => true }), /acl_apply_failed/);
 });
 
