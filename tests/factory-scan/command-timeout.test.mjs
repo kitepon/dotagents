@@ -40,7 +40,7 @@ test('時間切れはcli_timeoutで報告し、製品側の契約違反と区別
   });
   validateReportV9(report);
 
-  for (const id of ['caveat', 'throughline', 'spotter', 'aiterm-mcp', 'lattice', 'unai']) {
+  for (const id of ['caveat', 'throughline', 'aiterm-mcp', 'lattice', 'unai']) {
     assert.deepEqual(checks(report.products[id]), [['native_diagnostics', 'unverified', 'cli_timeout']], id);
     assert.equal(report.products[id].presence_status, 'unverified', id);
     assert.equal(report.products[id].installed_version, undefined, id);
@@ -72,11 +72,12 @@ test('時間切れはcli_timeoutで報告し、製品側の契約違反と区別
 test('製品が応答した時の理由コードは変えない', { concurrency: false }, async (t) => {
   const box = await sandbox(t);
   const report = await box.scan(async (command) => command === 'git' ? GIT : EXITED);
-  for (const id of ['caveat', 'throughline', 'spotter', 'aiterm-mcp', 'lattice', 'unai']) {
+  for (const id of ['caveat', 'throughline', 'aiterm-mcp', 'lattice', 'unai']) {
     assert.deepEqual(checks(report.products[id]), [['native_diagnostics', 'unverified', 'native_schema_invalid']], id);
   }
   assert.deepEqual(checks(report.products['gpt-connector']), [['factory_management', 'skipped', 'retired_from_factory']]);
   assert.deepEqual(checks(report.products.peertable), [['factory_management', 'skipped', 'retired_from_factory']]);
+  assert.deepEqual(checks(report.products.spotter), [['factory_management', 'skipped', 'retired_from_factory']]);
   assert.deepEqual(checks(report.products['codex-cli']).slice(0, 2), [
     ['installed_version', 'unverified', 'cli_unavailable'], ['npm_latest', 'unverified', 'registry_unverified'],
   ]);

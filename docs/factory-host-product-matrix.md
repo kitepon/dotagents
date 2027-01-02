@@ -21,7 +21,6 @@
 |---|---|---|---|---|---|
 | Caveat | required | required | required | required | high |
 | Throughline | required | required | required | required | high |
-| Spotter | required | required | required | required | high |
 | MarkItDown | required | required | required | required | high |
 | aiterm-mcp | required | required | required | required | high |
 | Lattice | required | required | required | required | high |
@@ -42,7 +41,6 @@
 |---|---|---|---|---|
 | Caveat | MCP＋hooks required | native hooks required（MCPはnot_applicable） | MCP required、製品hook unsupported | MCP＋製品hook required |
 | Throughline | hook/skill/CLI required | hook/skill/CLI required | hook/CLI required | hook/CLI required |
-| Spotter | 対象projectだけrequired | 対象projectだけrequired | unsupported | 対象projectだけrequired |
 | MarkItDown | CLI required | CLI required | not_applicable | not_applicable |
 | aiterm-mcp | MCP required | MCP required | MCP required | MCP required |
 | Lattice | MCP required | MCP required | MCP required | MCP required |
@@ -50,7 +48,7 @@
 | peertable | 廃止（導入・登録しない） | 同左 | 同左 | 同左 |
 | unai | skill required | skill required | skill required | skill required |
 
-独立CodegraphとObserverは現役製品またはconnectorとして扱わない。Latticeが公開する`codegraph_*`互換名はLatticeのABIであり、独立製品の登録を意味しない。Spotterは明示対象projectだけをrequired対象にする。
+独立CodegraphとObserverは現役製品またはconnectorとして扱わない。Latticeが公開する`codegraph_*`互換名はLatticeのABIであり、独立製品の登録を意味しない。Spotterは2027-01-02に廃止し、wireの固定欄へ `not_applicable` を返す。
 
 ## 診断と更新
 

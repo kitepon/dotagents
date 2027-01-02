@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { aitermDiagnostic, sidecarDiagnostic, spotterDiagnostic, throughlineDiagnostic, projectGptConnectorFactory } from '../../lib/factory/v5.mjs';
+import { aitermDiagnostic, sidecarDiagnostic, throughlineDiagnostic, projectGptConnectorFactory } from '../../lib/factory/v5.mjs';
 
 const ready = () => ({ status: 'ready', reason: 'ready' });
 
@@ -40,13 +40,6 @@ const throughline = () => ({
   readiness: { capture: ready(), restore: ready(), handoff: ready() },
   evidence: { restoreSmoke: ready() }, connectors: { claude: ready(), codex: ready() },
 });
-const spotter = () => ({
-  schema_version: '1.1', product: 'spotter', version: '1.2.3', compatibility_status: 'compatible', overall_status: 'pass', marker_schema_version: '3',
-  throughline_context: 'disabled', catalogs: { claude: 'available', codex: 'available' },
-  codex_hook_readiness: 'not-installed',
-  runtime_error_store: { schema: 'spotter.runtime_error_status.v1', collection: 'disabled', store: 'not_accessed', records: 0, open: 0, resolved: 0, unacknowledged: 0, latest_sequence: 0, acknowledged_through: 0 },
-  checks: ['project_activation', 'marker_schema', 'throughline_context', 'claude_catalog', 'codex_catalog', 'audit_catalog_readiness', 'codex_hooks'].map((check_id) => ({ check_id, status: 'pass' })),
-});
 
 test('Throughlineが正常と診断したDB世代を工場の許容一覧で拒否しない', () => {
   for (const generation of [8, 9, 10, 42]) {
@@ -72,14 +65,3 @@ test('Throughlineが正常と診断したDB世代を工場の許容一覧で拒�
   assert.equal(throughlineDiagnostic(changed).components.find((item) => item.id === 'restore').status, 'not_ready');
 });
 
-test('Spotterの内部世代は製品に委ね、製品が返す失敗を保持する', () => {
-  for (const marker_schema_version of ['1', '2', '3', '42']) {
-    assert.equal(spotterDiagnostic({ ...spotter(), marker_schema_version }, { ok: true, code: 0 }).overall, 'ready');
-  }
-  const failed = spotter();
-  failed.overall_status = 'fail';
-  failed.compatibility_status = 'incompatible';
-  failed.checks[1] = { check_id: 'marker_schema', status: 'fail', reason_code: 'marker_schema_unsupported' };
-  assert.equal(spotterDiagnostic(failed, { ok: false, code: 1 }).overall, 'not_ready');
-  assert.equal(spotterDiagnostic({ ...spotter(), schema_version: '2.0' }, { ok: true, code: 0 }).overall, 'ready');
-});

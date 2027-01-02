@@ -143,10 +143,6 @@ dotagentsがCodexへ配るhookはGit破壊操作ゲートだけとする。配�
 
 `codex-git-destroy-gate-hook`をPreToolUseへ1件だけ追加する。shell系toolの`command`から`checkout -- <pathspec>`／`checkout .`、worktreeを戻す`restore`、`clean -f`系、`reset --hard`、`stash drop`／`clear`だけを保守的に検知する。対象pathspec（不明時はworktree全体）に未commit差分がある時だけ`P12_UNCOMMITTED_DESTROY`でdenyする。denyは`hookSpecificOutput.permissionDecision`で返す。Codexの旧`decision`は`approve`／`block`だけを受け、それ以外の値は不正JSONとして失敗扱いになりcommandを通す。branch切替checkout、`restore --staged`だけ、clean・非git・status失敗はallowする。退避には`stash push`またはdiffのpatch保存を使う。`DOTAGENTS_GIT_DESTROY_GATE=off`で無効化できる。同一 script の死んだ interpreter（存在しない Python313 等）は同一 entry として畳み、PreToolUse を毎回 code 1 にしない。
 
-### Spotter Codex hook（工場コア・Spotter所有）
-
-対象projectで `spotter install -y` を実行する。生成entry、発火条件、診断、導入後確認は[Spotter README「Install」](https://github.com/kitepon/Spotter#install)を正とする。dotagentsの `apply-codex-config` はSpotter所有entryを保持し、再実装・削除・trust変更をしない。
-
 ## 10. MCP の親別 matrix と登録 / 疎通
 
 MCP は親に応じて入口を分ける。Codex親はnative枠だけを工場全体の上限にせず、外部実行レーンで入れ子CodexとGrok/Composerを併用する。

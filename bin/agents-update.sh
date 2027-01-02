@@ -215,7 +215,7 @@ npm_install_spec() {
 npm_install_global() {
   local package_name="$1" install_spec="$2"
   case "$package_name" in
-    '@anthropic-ai/claude-code'|claude-spotter)
+    '@anthropic-ai/claude-code')
       run_npm install -g "--allow-scripts=$package_name" "$install_spec"
       ;;
     *) run_npm install -g "$install_spec" ;;
@@ -492,10 +492,6 @@ fi
       step_failed "setup.$setup_product"
     fi
   done
-  if [[ "$setup_project" -eq 1 ]]; then
-    step_ran spotter-install
-    if ! spotter install -y; then step_failed spotter-install; fi
-  fi
 
   printf -- '--- factory-reporter:prepare-update-report ---\n'
   # report_defectは、BugHubへ届かなかった事以外の理由でreportの準備・送信が失敗した回に立てる。

@@ -254,9 +254,9 @@ Linuxの前提packageは不足分だけを導入する。既存のDocker Engine�
 
 初回導入と再適用の正規入口はhost別の一撃展開スクリプトである。4入口は同じ
 `lib/factory/deployment-contract.mjs`を消費し、Windows native固有配線やLinuxのserver/workstation役割を共有実装へ
-押し込まない。いずれも公式skill面、現役製品、MCP、Lattice／Spotter hook、定期更新、
+押し込まない。いずれも公式skill面、現役製品、MCP、Lattice hook、定期更新、
 `verify-install`、[工場の現行状態](docs/factory-current-state.md)が示すwireのfresh reportとBugHub delivery receiptまでを一括検証する。
-初回は工場設定を配置してから`agents-update.sh --setup`へ渡し、公式package更新、各製品の公開setup、Spotterのproject導入、公開probe、工場台帳の確定、配送の順に進む。定期更新はproject導入とOSの初回設定を繰り返さない。診断済みreportのIDを配送確定へ渡し、全件probeを二度実行しない。製品setupの工程・経過秒・完了待ちと失敗理由は更新logへ表示する。
+初回は工場設定を配置してから`agents-update.sh --setup`へ渡し、公式package更新、各製品の公開setup、公開probe、工場台帳の確定、配送の順に進む。定期更新はOSの初回設定を繰り返さない。診断済みreportのIDを配送確定へ渡し、全件probeを二度実行しない。製品setupの工程・経過秒・完了待ちと失敗理由は更新logへ表示する。
 LinuxでNodeが不足する場合は[nvmの公式installer](https://github.com/nvm-sh/nvm#install--update-script)と`nvm install 24`を使う。工場独自のbinary展開やSnap用symlinkは作らない。既存の稼働中Docker配布は保持する。
 Grok親の配布面（`~/.grok/rules` / `runbooks` / `skills` / `agents` / `hooks`）は`install.sh`がsymlinkする。工場hookの`factory.json`は、続く`apply-grok-config`がsandbox対応の実ファイルへ置き換え、以後もrepoの正本から反映する。
 工場hookと`compat.claude.agents`/`hooks`切断はlogin済みなら`apply-grok-config`が書く。未loginではスキップし、一撃展開は止まらない。Windows nativeもGrok親の対象。`setup-windows-native-factory`はlogin済みならそれを呼ぶ。
@@ -302,7 +302,6 @@ Git破壊操作ゲート（CodexはPreToolUse 1件、ClaudeはBash／PowerShell�
 caveat init --sync --yes </dev/null
 throughline install
 lattice setup --host all --json
-spotter install -y
 ./bin/verify-install.sh --profile official
 ```
 
@@ -330,14 +329,12 @@ Cursor親の所有面は次だけである。Claude面を吸うことを完成�
 
 Throughlineは共通更新入口が未導入時だけ公式npm導入と`throughline install`を呼び、導入済みなら`throughline self-update --json`へ渡す。生成物、host別hook、再適用条件は [Throughline README「In 30 seconds」](https://github.com/kitepon/Throughline#in-30-seconds) を正とし、dotagentsは製品hookを生成・再収録しない。
 
-`spotter install -y` は一撃展開が呼ぶSpotterのproject-scoped配布入口である。生成物、host別hook、連携オプション、再適用条件は[Spotter README「Install」](https://github.com/kitepon/Spotter#install)を正とする。dotagentsはSpotterのmarkerやhookを複製・手書きせず、製品CLIへの接続だけを所有する。
-
 Latticeの登録と製品hookは`lattice setup --host all --json`へ委譲する。機能別の未対応を公開結果のまま記録し、工場Gantt hookとは分けて扱う。対応範囲と結果の意味は[Latticeの正本](https://github.com/kitepon/Lattice#readme)に従う。
 
 - **`./bin/verify-install.sh --profile official` が OK を返すこと（省略不可）**——dotagentsが配置するsymlink、routing、各AI向け工場hook、退役配線と互換wrapperを確認する。製品の導入・MCP登録・製品hook・診断の合否は各製品の公式入口が所有する。host別setupは公開結果を記録し、工場自身の更新予約とfresh reportの配送を確認する。Grok未login時は配布symlinkの整合を確認する。`~/.local/bin`をPATHに通していれば`verify-install --profile official`でも実行できる。
 - **hook の配線**: Claude側は[docs/03_settings-fragments.md](docs/03_settings-fragments.md)が正本であり、`apply-claude-config`が`settings.json`へGit破壊操作hookを冪等追加し、廃止hookの登録を取り除く。Codex側は[docs/05_codex-fragments.md](docs/05_codex-fragments.md)に従い、`apply-codex-config`が同じGit破壊操作hookを冪等正規化し、廃止hookの登録を取り除く。Grok側は[docs/07_grok-fragments.md](docs/07_grok-fragments.md)が正本で、`~/.grok/hooks/factory.json`が工場hookを所有する。Cursor側は[docs/08_cursor-fragments.md](docs/08_cursor-fragments.md)が正本で、`apply-cursor-config`が`~/.cursor/hooks.json`へ工場hookを upsert する。trust承認は別途必要。
-- 新しい Claude Code セッションで（対話確認）: グローバル CLAUDE.md がロードされる／`implementer`・`refuter` が agent 一覧に出る／pty（aiterm）と caveat が `/mcp` で connected／Spotterは[製品READMEの導入後確認](https://github.com/kitepon/Spotter#install)を満たす／極小タスクを implementer に委譲して契約どおりの報告が返る
-- 新しい Codex セッションで（対話確認）: `spawn_agent` schema に `agent_type` がある／model／reasoning_effortを指定して任務を直接渡せる／Spotterは[製品READMEの導入後確認](https://github.com/kitepon/Spotter#install)を満たす
+- 新しい Claude Code セッションで（対話確認）: グローバル CLAUDE.md がロードされる／`implementer`・`refuter` が agent 一覧に出る／pty（aiterm）と caveat が `/mcp` で connected／極小タスクを implementer に委譲して契約どおりの報告が返る
+- 新しい Codex セッションで（対話確認）: `spawn_agent` schema に `agent_type` がある／model／reasoning_effortを指定して任務を直接渡せる
 - 新しい Grok セッションで（対話確認・H）: user rulesが`~/.grok/rules/AGENTS.md`だけから乗る（Claude delta固有条文が無い）／工場skillが`~/.grok/skills`から列挙される／対応する製品MCPのhandshakeが`supported`かtyped失敗のまま残る／Claude `settings.json` hookが現れない。既存sessionの見た目は受入に数えない
 - 新しい Cursor セッションで（対話確認・H）: user hooks を load 済みの Desktop 窓で人が文を送ったチャットを数える（Cmd+Shift+L の新規、または `hooks.json` を live reload 済みの既存窓）。憲法は `cursor-constitution-hook` が beforeSubmitPrompt で cap 内案内を載せ、同一本文は `~/.cursor/rules/factory.mdc` の Read（Claude delta固有条文が無い。Desktop 3.17.8 は home mdc を always-apply しない）。証拠は hook ログに `cursor-constitution-hook` が `from user config` で出ることと `~/.cursor/factory-hook-state/constitution-delivered/` の stamp。goal continuation・Task/cloud・`cursor --chat` は Desktop hook を踏まないので数えない／工場skillが`~/.cursor/skills`から列挙される（`skills-cursor`は工場所有に数えない。Cursorは互換で`~/.claude/skills`も読むので、Claude面の列挙を切断成功と読まない）／対応する製品MCPのhandshakeが connected か typed失敗のまま残る／Claude `settings.json` hookが正規契約になっていない
 

@@ -104,6 +104,13 @@ test('廃止した手順（peertable、2026-12-02）の開いた記録は、動�
   assert.equal(next.records['setup.peertable'].status, 'resolved');
 });
 
+test('廃止した手順（Spotter、2027-01-02）の開いた記録は、動かなくても次の回で解決済みになる', () => {
+  const open = applyRun(emptyState(), { ran: ['spotter-install'], failed: ['spotter-install'], now: '2027-01-01T17:00:30.000Z', version: VERSION });
+  assert.equal(open.records['spotter-install'].status, 'open');
+  const next = applyRun(open, { ran: ['typesafe'], failed: [], now: '2027-01-02T17:00:30.000Z', version: VERSION });
+  assert.equal(next.records['spotter-install'].status, 'resolved');
+});
+
 test('失敗した手順は回数が累計になり、成功した回で解決済みになり、また失敗すれば開き直る', () => {
   const first = applyRun(emptyState(), { ran: ['setup.lattice', 'typesafe'], failed: ['setup.lattice'], now: '2026-10-01T17:00:30.000Z', version: VERSION });
   const second = applyRun(first, { ran: ['setup.lattice', 'typesafe'], failed: ['setup.lattice'], now: '2026-10-02T17:00:30.000Z', version: VERSION });
