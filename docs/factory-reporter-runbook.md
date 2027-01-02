@@ -106,7 +106,7 @@ npmは入替の前に、古いpackageを隣の`.<名前>-<hash>`へ退避し、�
 `agents-update`が失敗で終わった時、どの手順が失敗したかをdotagentsが自分の名前（`dotagents`）でBugHubへ報告する（オーナー裁定K-DNC248・K-N4QYA4、2026-10-03）。それまで更新の結果は端末のlogにしか残らず、失敗が続いても誰にも見えなかった。
 
 - **境界**: 報告するのは「この端末の定期更新で、この手順が失敗した」ことだけ。製品が返したエラーの中身は載せず、製品の不具合を工場が引き取ることもしない。届け先は1つで、製品ごとに振り分けない。修理へ繋ぐのはBugHubを見た人で、dotagentsは製品の担当へ届ける仕組みを持たない。
-- **手順の名前**: `setup.<製品>`（公開入口の導入手順）、`package.<npm package>`、`npm`、`markitdown`、`unai`、`typesafe`、`jev`、`spotter-install`、`toolchain-ledger`、`factory-report`。`claude-code`・`codex-cli`・`grok-build`の更新結果は台帳がreportへ運ぶので、ここでは数えない。
+- **手順の名前**: `setup.<製品>`（公開入口の導入手順）、`package.<npm package>`、`npm`、`markitdown`、`unai`、`typesafe`、`jev`、`toolchain-ledger`、`factory-report`。`claude-code`・`codex-cli`・`grok-build`の更新結果は台帳がreportへ運ぶので、ここでは数えない。
 - **重大度**: 手順の名前や回数では決めず、確かめた実害で決める。規則は下の「重大度と根拠」。
 - **届かなかっただけの回**: reportの準備・送信が、BugHubから応答を受け取れなかった保留だけで終わった回は、`factory-report`の失敗にも成功にも数えず、未解決の記録にも触れない。reportは送信待ちに残り、次の毎時の実行が送り直す。更新のlogには`DEFERRED:`の行が残り、更新の終了値は非0のまま。BugHubが応答して断った保留、隔離、ackの失敗、reportの生成や予約の失敗は、これまでどおり手順の失敗に数える。
 - **記録**: `agents-update.sh`が最後に`bin/factory-update-failure-report.mjs record`へ、動いた手順と失敗した手順の名前を渡す。失敗した手順は回数を累計し、次の回で成功した手順は解決済みにする。今回動かなかった手順には触れない。記録や送信ができなくても、更新の結果は変えない。
@@ -148,7 +148,7 @@ npmは入替の前に、古いpackageを隣の`.<名前>-<hash>`へ退避し、�
   overallが`not_ready`で部品の`fail`がある回は出さない。部品の`fail`が1つも無い回（工場が知らない部品が増えた時など）は、`native_diagnostics`を`fail`／`warn`／`native_not_ready_unattributed`で残す。以前の`native_not_ready`とは別のfingerprintになり、以前の記録へ新しい重大度は載らない。
   overallが`unverified`で、未確認の部品が1つも無い回は`native_diagnostics`を`unverified`／`native_unverified`で残す。出力がschemaから外れた回は、以前と同じ`native_diagnostics`／`unverified`。
 - **復帰の読み方**: 後のreportで同じcheckが`pass`になった事は、その部品の診断の状態が戻った事を表す。検索・書込み・ログイン・実際のMCP接続が動く事の確認とは分けて扱う。`grok_mcp`の`pass`が示すのは、登録が有効で正規の実行先を指す事まで。明示的な無効化（`disabled`）は自動で解除せず、そのまま運ぶ。
-- **変えていない物**: ほかの製品の診断（Throughline・Aiterm・Spotter・gpt-connector・Lattice・unai）の重大度と、harnessの安全hook・設定検査（`required_hooks`・`config_parser`・`native_routing`）、`last_update`。旧wire（v2と初代）のCaveatの読み方も変えていない。
+- **変えていない物**: ほかの製品の診断（Throughline・Aiterm・gpt-connector・Lattice・unai）の重大度と、harnessの安全hook・設定検査（`required_hooks`・`config_parser`・`native_routing`）、`last_update`。旧wire（v2と初代）のCaveatの読み方も変えていない。
 
 ## 通信失敗の報告
 

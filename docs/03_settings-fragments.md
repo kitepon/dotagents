@@ -38,7 +38,6 @@ dotagentsセッションからコア製品repoへ直接手を届かせるのは�
     "additionalDirectories": [
       "<HOME>/Developer/Caveat",
       "<HOME>/Developer/Throughline",
-      "<HOME>/Developer/Spotter",
       "<HOME>/Developer/Lattice",
       "<HOME>/Developer/gpt-connector",
       "<HOME>/Developer/aiterm-mcp",
@@ -58,7 +57,6 @@ dotagentsセッションからコア製品repoへ直接手を届かせるのは�
 
 - 自動化（「毎回 X したら Y」）は memory や指示ではなく hooks でしか成立しない——必要になったら update-config skill で settings.json に組む。
 - **Caveat hookは手挿ししない**: 工場はCaveatの一回setup入口だけを呼ぶ。対応host、生成物、再適用条件は[Caveat README](https://github.com/kitepon/Caveat#readme)を正とする。
-- **Spotter hookは手挿ししない**: 対象projectでは `spotter install -y` だけを呼ぶ。生成物・host別hook・連携オプション・再適用条件は[Spotter README「Install」](https://github.com/kitepon/Spotter#install)を正とし、dotagentsのhook断片へSpotter entryを複製しない。
 - **Lattice導線hookは手挿ししない**: 一撃展開は `lattice hooks install --host <host>` をhostごとに一度呼ぶ。対応host、platform、生成物、statusの意味は[Lattice integration package「hooks導線」](https://github.com/kitepon/Lattice/blob/main/docs/01_integration-package.md#L116-L121)を正とする。
 
 - **Claude hook の正規入口**: [`../bin/apply-claude-config.sh`](../bin/apply-claude-config.sh) が下記のGit破壊操作ゲートを `~/.claude/settings.json` へ冪等に追加し、廃止したdotagents hookの登録を取り除く。既存entry・model・permissions・他ツールの設定は変更しない。

@@ -250,10 +250,10 @@ if env -i DOTAGENTS_SOURCE_UPDATED=1 HOME="$TEST_HOME" PATH="$TEST_HOME/base-bin
 fi
 
 # The fixture skips current Claude Code and Codex versions and a managed Caveat install.
-expected_npm_packages=6
+expected_npm_packages=5
 node --input-type=module - <<'EOF' || fail 'OS/arch別npm package集合がdeployment contractと一致しない'
 import { npmPackagesForHost } from './lib/factory/deployment-contract.mjs';
-const base = ['@anthropic-ai/claude-code','@openai/codex','@anthropic-ai/sdk','aiterm-mcp','caveat-cli','claude-spotter','@quolu/lattice','pnpm','throughline'];
+const base = ['@anthropic-ai/claude-code','@openai/codex','@anthropic-ai/sdk','aiterm-mcp','caveat-cli','@quolu/lattice','pnpm','throughline'];
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 if (!same(npmPackagesForHost({ os: 'Linux', arch: 'x64' }), base)
  || !same(npmPackagesForHost({ os: 'Windows_NT', arch: 'x64' }), base)
@@ -337,8 +337,9 @@ grep -q '^retired-unchecked:install -g @openai/codex@latest$' "$TEST_HOME/npm-ca
 grep -Fxq 'WARN: @openai/codex の退避フォルダを確認できない' "$TEST_HOME/retired-unchecked.out" \
   || fail '片付けを試せなかった事をlogへ残していない'
 
-grep -q '^normal:install -g --allow-scripts=claude-spotter claude-spotter@latest$' \
-  "$TEST_HOME/npm-calls.log" || fail 'Spotter lifecycle scriptをpackage限定で許可しない'
+if grep -q 'claude-spotter' "$TEST_HOME/npm-calls.log"; then
+  fail '廃止したSpotterを更新対象へ再導入している'
+fi
 if grep -q '@colbymchenry/codegraph' "$TEST_HOME/npm-calls.log"; then
   fail 'retired Codegraphを更新対象へ再導入している'
 fi
@@ -592,13 +593,13 @@ if env -i DOTAGENTS_SOURCE_UPDATED=1 HOME="$TEST_HOME" PATH="$TEST_HOME/base-bin
   FACTORY_REPORTER_RUNNER="$REPORTER" \
   FACTORY_REPORTER_CONFIG="$REPORTER_CONFIG" \
   RUN_ID=npm-fail \
-  NPM_FAIL_PACKAGE='claude-spotter' \
+  NPM_FAIL_PACKAGE='aiterm-mcp' \
   /bin/bash "$ROOT/bin/agents-update.sh" >"$TEST_HOME/fail.out" 2>&1; then
   fail '途中の npm install 失敗を成功扱いした'
 fi
 [ "$(grep -c '^npm-fail:' "$TEST_HOME/npm-calls.log")" -eq "$expected_npm_packages" ] \
   || fail '途中失敗後も残り package を更新しなかった'
-grep -q '^FAILED: claude-spotter$' "$TEST_HOME/.local/state/agents-update/agents-update.log" \
+grep -q '^FAILED: aiterm-mcp$' "$TEST_HOME/.local/state/agents-update/agents-update.log" \
   || fail '失敗した package 名を log に残さない'
 grep -q '^npm-fail:install -g @quolu/lattice@latest$' "$TEST_HOME/npm-calls.log" \
   || fail '途中失敗後の package を fake npm へ渡していない'
