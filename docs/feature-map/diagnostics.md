@@ -17,7 +17,7 @@
 | 同`projectServerManagerProbe/serverManagerNative` | serverだけ`bughub-external-probe --json`、外側7秒。固定6check/理由/版/revisionとexitを検査 | 不正/到達不明はunverified。database/schemaのfailはfatal、他はhigh。旧経路のresolution生成と現行scanでの除外は別段階 |
 | 同`thirdParty/thirdPartyVersionCheck` | 旧MarkItDown/Oracleの版と対応major/minor、fixture/doctor | 版不明はunverified、prerelease/範囲外はunsupported。MarkItDown tempはfinallyで削除 |
 | `v5.mjs:native/nativeResult` | 公開commandのstdoutをparseし、製品別parserで返却形を作る | parse失敗はunavailable。parser/exit不整合はcheckのunverified。runner自体のthrowは全scanへ伝播し得る |
-| 同`throughlineDiagnostic/spotterDiagnostic/aitermDiagnostic/sidecarDiagnostic` | 記録に必要な版/status/部品だけを検証 | Throughline部品のstatus/reason、Spotter互換判定とexit、aitermの3部品、sidecar overallを各契約で検証。未使用製品内部を検査し直さない |
+| 同`throughlineDiagnostic/aitermDiagnostic/sidecarDiagnostic` | 記録に必要な版/status/部品だけを検証 | Throughline部品のstatus/reason、aitermの3部品、sidecar overallを各契約で検証。未使用製品内部を検査し直さない |
 | `caveat-diagnostics.mjs:parseCaveatDiagnostic/parseCaveatComponents`→`v5.mjs:caveatChecks` | 製品overall/DB/migrationと固定部品を投影 | 出力にない部品は足さない。不正部品だけunverified。部品not_readyはwarn、fingerprintは製品+checkだけ。overallを部品から再計算しない |
 | `v5.mjs:gptObservationProduct/projectGptConnectorFactory` | 選択済みentryの公開診断、版/状態/各checkを投影 | auth_requiredはskipped、他not_readyはfail。実runtime記録は製品が送る。readiness不明を新しい観測許可にしない |
 | 同`npmGlobalPathEnv/npmCli` | npm global側の版、registry latest、既SemVer比較、親integration | global prefix/版のtimeoutはPATHの別導入に置換しない。非timeout読取失敗時は既fallback。registry不明/降格はunverified。インストール・更新は行わない |
@@ -38,6 +38,38 @@ v9 `jevProduct`は対応OSで公開version、Jevのoffline metadata、checkout r
 v9 CLIの明示managed-entry時は`caveat-entry.mjs:createCaveatDiagnosticPort`を渡す。選択前後のdescriptorを取り、command/args/entry/登録hash/版のidentityを比較し、stdout版も照合する。製品所有`caveat-product/diagnostic-descriptor.mjs`が4client登録/選択payloadを判定する。失敗は固定拒否理由とunverified bindingへ写し、得られた通常診断を消したり旧PATHへfallbackしたりしない。evidenceはport内の保持値をcloneして返す。collectorの出力はhash/bytes receiptとして記録し、例外の自由文を公開理由へ出さない。
 
 製品所有`read-host.cjs`とprivate evidenceの4純粋module/schema/状態fixtureは[詳細](caveat-evidence.md)へ接続した。通常managed診断のbinding原本と、実worker/OS pipe/raw保存を持たない未接続候補は別である。配布pin/実3OS/親全組合せ、実inventory/permit/trustは未確認。
+
+## 廃止した製品の扱い
+
+Spotter（2027-01-02）、Peertable、AIShell、gpt-connector、codex-sidecarは、導入・更新・必須の集合に入れない。wireの固定欄には残し、製品のCLIを呼ばずに対象外として返す。
+
+### Retired products: function
+
+```mermaid
+flowchart LR
+  contract[deployment-contract: managed / npm / required] --> update[agents-update: install and setup]
+  contract --> gate[post-update gate]
+  fixed[wire fixed product set] --> stub[retired stub: not_applicable / retired_from_factory]
+  steps[update-failure-report RETIRED_STEPS] --> resolve[resolve open records]
+```
+
+### Retired products: data flow
+
+```mermaid
+flowchart LR
+  stub[retired stub] --> report[v9 report]
+  report --> bughub[BugHub: not_applicable is satisfied]
+  ledger[update-failures state: open retired step] --> next[next update run] --> resolved[resolved: recovered]
+```
+
+### Retired products: states
+
+```mermaid
+stateDiagram-v2
+  [*] --> managed
+  managed --> retired: owner retires the product
+  retired --> retired: every scan reports not_applicable, nothing installs it
+```
 
 ## 全接点と検証の境界
 
